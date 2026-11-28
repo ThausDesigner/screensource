@@ -1,8 +1,11 @@
 import ctypes
 import ctypes.wintypes as wt
+import logging
 import threading
 import time
 from typing import Callable
+
+log = logging.getLogger("screensource.hotkey")
 
 WM_HOTKEY = 0x0312
 WM_QUIT = 0x0012
@@ -54,7 +57,9 @@ class GlobalHotkeyListener:
     def _run(self) -> None:
         self._thread_id = kernel32.GetCurrentThreadId()
         ok = user32.RegisterHotKey(None, HOTKEY_ID, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, VK_S)
+        err = kernel32.GetLastError()
         self.registered = bool(ok)
+        log.info("RegisterHotKey(Win+Shift+S) -> ok=%s err=%s", ok, err)
         if not ok:
             self._running = False
             return
@@ -66,7 +71,10 @@ class GlobalHotkeyListener:
                     now = time.monotonic()
                     if now - self._last_trigger > 0.30:
                         self._last_trigger = now
+                        log.info("WM_HOTKEY recebido -> disparando callback")
                         self._on_trigger()
+        except Exception:
+            log.exception("Erro no loop de hotkey")
         finally:
             user32.UnregisterHotKey(None, HOTKEY_ID)
             self.registered = False

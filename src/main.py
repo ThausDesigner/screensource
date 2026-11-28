@@ -1,3 +1,4 @@
+import logging
 import queue
 import subprocess
 import sys
@@ -7,9 +8,18 @@ from PIL import Image, ImageDraw
 import pystray
 
 from .capture import set_dpi_awareness
-from .config import APP_NAME, PICTURES_DIR, VIDEOS_DIR, ensure_dirs
+from .config import APP_NAME, PICTURES_DIR, ROOT_DIR, VIDEOS_DIR, ensure_dirs
 from .hotkey import GlobalHotkeyListener
 from .ui import ScreenSourceUI
+
+LOG_FILE = ROOT_DIR / "screensource.log"
+logging.basicConfig(
+    filename=str(LOG_FILE),
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    encoding="utf-8",
+)
+log = logging.getLogger("screensource.main")
 
 
 def _create_tray_icon_image() -> Image.Image:
@@ -51,7 +61,11 @@ def main() -> None:
             while True:
                 ev = events.get_nowait()
                 if ev == "open":
-                    ui.open_selector()
+                    log.info("Evento 'open' recebido -> abrindo seletor")
+                    try:
+                        ui.open_selector()
+                    except Exception:
+                        log.exception("Erro ao abrir seletor")
                 elif ev == "quit":
                     hotkey.stop()
                     if ui.recorder.is_recording:

@@ -83,13 +83,31 @@ class ScreenSourceUI:
         canvas.bind("<B1-Motion>", self._on_drag_move)
         canvas.bind("<ButtonRelease-1>", self._on_drag_end)
         ov.bind("<Escape>", lambda e: self.close_selector())
-        ov.focus_force()
+        ov.bind("1", lambda e: self._set_mode("screenshot"))
+        ov.bind("2", lambda e: self._set_mode("ocr"))
+        ov.bind("3", lambda e: self._set_mode("record"))
 
         self._overlay = ov
         self._canvas = canvas
 
         # 2. Barra flutuante no topo (seletor Print / Texto OCR / Gravar)
         self._build_toolbar()
+        self.root.after(50, self._raise_panels)
+
+    def _raise_panels(self) -> None:
+        if self._toolbar is not None:
+            try:
+                self._toolbar.lift()
+                self._toolbar.attributes("-topmost", True)
+                self._toolbar.focus_force()
+            except Exception:
+                pass
+        if self._audio_panel is not None:
+            try:
+                self._audio_panel.lift()
+                self._audio_panel.attributes("-topmost", True)
+            except Exception:
+                pass
 
     def _sync_audio_defaults(self) -> None:
         mic_names = [m.name for m in self._mics]
@@ -100,11 +118,16 @@ class ScreenSourceUI:
             self._sys_choice_var.set(sys_names[0] if sys_names else "Nenhuma saida")
 
     def _build_toolbar(self) -> None:
-        tb = tk.Toplevel(self.root)
+        tb = tk.Toplevel(self._overlay or self.root)
         tb.overrideredirect(True)
+        if self._overlay is not None:
+            tb.transient(self._overlay)
         tb.attributes("-topmost", True)
         tb.configure(bg=BORDER_COLOR)
         tb.bind("<Escape>", lambda e: self.close_selector())
+        tb.bind("1", lambda e: self._set_mode("screenshot"))
+        tb.bind("2", lambda e: self._set_mode("ocr"))
+        tb.bind("3", lambda e: self._set_mode("record"))
 
         inner = tk.Frame(tb, bg=BG_DARK, padx=10, pady=8)
         inner.pack(padx=1, pady=1)
@@ -179,6 +202,7 @@ class ScreenSourceUI:
         screen_w = self.root.winfo_screenwidth()
         tx = max(10, (screen_w - tw) // 2)
         tb.geometry(f"+{tx}+18")
+        tb.lift()
         self._toolbar = tb
 
         if self._mode == "record":
@@ -189,8 +213,10 @@ class ScreenSourceUI:
             self._audio_panel.destroy()
             self._audio_panel = None
 
-        ap = tk.Toplevel(self.root)
+        ap = tk.Toplevel(self._toolbar or self._overlay or self.root)
         ap.overrideredirect(True)
+        if self._toolbar is not None:
+            ap.transient(self._toolbar)
         ap.attributes("-topmost", True)
         ap.configure(bg=BORDER_COLOR)
         ap.bind("<Escape>", lambda e: self.close_selector())
@@ -281,6 +307,7 @@ class ScreenSourceUI:
         screen_w = self.root.winfo_screenwidth()
         ax = max(10, (screen_w - aw) // 2)
         ap.geometry(f"+{ax}+66")
+        ap.lift()
         self._audio_panel = ap
 
     def _set_mode(self, mode: str) -> None:
