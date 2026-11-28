@@ -6,7 +6,9 @@ from typing import Callable
 
 WH_KEYBOARD_LL = 13
 WM_KEYDOWN = 0x0100
+WM_KEYUP = 0x0101
 WM_SYSKEYDOWN = 0x0104
+WM_SYSKEYUP = 0x0105
 WM_QUIT = 0x0012
 
 VK_LSHIFT = 0xA0
@@ -78,18 +80,24 @@ class GlobalHotkeyListener:
     def _run(self) -> None:
         self._thread_id = kernel32.GetCurrentThreadId()
 
+        self._suppress_s_up = False
+
         def low_level_handler(nCode, wParam, lParam):
-            if nCode >= 0 and wParam in (WM_KEYDOWN, WM_SYSKEYDOWN):
+            if nCode >= 0:
                 kb = ctypes.cast(lParam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
                 if kb.vkCode == VK_S:
-                    win_down = _is_pressed(VK_LWIN) or _is_pressed(VK_RWIN)
-                    shift_down = _is_pressed(VK_LSHIFT) or _is_pressed(VK_RSHIFT)
-                    if win_down and shift_down:
-                        now = time.monotonic()
-                        if now - self._last_trigger > 0.35:
-                            self._last_trigger = now
-                            threading.Thread(target=self._on_trigger, daemon=True).start()
-                        # Consome a tecla para impedir o ScreenSketch padrao do Win10
+                    if wParam in (WM_KEYDOWN, WM_SYSKEYDOWN):
+                        win_down = _is_pressed(VK_LWIN) or _is_pressed(VK_RWIN)
+                        shift_down = _is_pressed(VK_LSHIFT) or _is_pressed(VK_RSHIFT)
+                        if win_down and shift_down:
+                            self._suppress_s_up = True
+                            now = time.monotonic()
+                            if now - self._last_trigger > 0.35:
+                                self._last_trigger = now
+                                threading.Thread(target=self._on_trigger, daemon=True).start()
+                            return 1
+                    elif wParam in (WM_KEYUP, WM_SYSKEYUP) and self._suppress_s_up:
+                        self._suppress_s_up = False
                         return 1
             return user32.CallNextHookEx(self._hook, nCode, wParam, lParam)
 
