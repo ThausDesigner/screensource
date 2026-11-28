@@ -14,16 +14,6 @@ MOD_SHIFT = 0x0004
 MOD_WIN = 0x0008
 MOD_NOREPEAT = 0x4000
 
-VK_S = 0x53  # Print
-VK_T = 0x54  # Texto (OCR)
-VK_R = 0x52  # Gravar
-
-HOTKEYS = {
-    1: ("screenshot", VK_S, "Win+Shift+S"),
-    2: ("ocr", VK_T, "Win+Shift+T"),
-    3: ("record", VK_R, "Win+Shift+R"),
-}
-
 user32 = ctypes.windll.user32
 kernel32 = ctypes.windll.kernel32
 
@@ -38,16 +28,45 @@ user32.PostThreadMessageW.restype = wt.BOOL
 kernel32.GetCurrentThreadId.restype = wt.DWORD
 
 
-class GlobalHotkeyListener:
-    """Registra os atalhos globais Win+Shift+S (Print), Win+Shift+T (OCR) e Win+Shift+R (Gravar)."""
+def _letter_to_vk(letter: str, fallback: str) -> tuple[int, str]:
+    ch = (letter or fallback).strip().upper()
+    if len(ch) == 1 and "A" <= ch <= "Z":
+        return ord(ch), ch
+    return ord(fallback), fallback
 
-    def __init__(self, on_trigger: Callable[[str], None]):
+
+class GlobalHotkeyListener:
+    """Registra atalhos globais configuraveis Win+Shift+<tecla> para Print, OCR e Gravar."""
+
+    def __init__(
+        self,
+        on_trigger: Callable[[str], None],
+        key_screenshot: str = "S",
+        key_ocr: str = "T",
+        key_record: str = "R",
+    ):
         self._on_trigger = on_trigger
+        self._keys = {
+            "screenshot": key_screenshot,
+            "ocr": key_ocr,
+            "record": key_record,
+        }
         self._thread: threading.Thread | None = None
         self._thread_id: int | None = None
         self._last_trigger = 0.0
         self._running = False
         self.registered_ids: list[int] = []
+
+    def update_keys(self, key_screenshot: str, key_ocr: str, key_record: str) -> None:
+        self.stop()
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=1.5)
+        self._keys = {
+            "screenshot": key_screenshot,
+            "ocr": key_ocr,
+            "record": key_record,
+        }
+        self.start()
 
     def start(self) -> None:
         if self._running:
@@ -65,7 +84,17 @@ class GlobalHotkeyListener:
         self._thread_id = kernel32.GetCurrentThreadId()
         self.registered_ids = []
 
-        for hid, (mode, vk, label) in HOTKEYS.items():
+        vk_s, ch_s = _letter_to_vk(self._keys.get("screenshot", "S"), "S")
+        vk_t, ch_t = _letter_to_vk(self._keys.get("ocr", "T"), "T")
+        vk_r, ch_r = _letter_to_vk(self._keys.get("record", "R"), "R")
+
+        hotkeys = {
+            1: ("screenshot", vk_s, f"Win+Shift+{ch_s}"),
+            2: ("ocr", vk_t, f"Win+Shift+{ch_t}"),
+            3: ("record", vk_r, f"Win+Shift+{ch_r}"),
+        }
+
+        for hid, (mode, vk, label) in hotkeys.items():
             ok = user32.RegisterHotKey(None, hid, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, vk)
             err = kernel32.GetLastError()
             log.info("RegisterHotKey(%s -> %s) -> ok=%s err=%s", label, mode, ok, err)
@@ -79,11 +108,11 @@ class GlobalHotkeyListener:
         msg = wt.MSG()
         try:
             while self._running and user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-                if msg.message == WM_HOTKEY and msg.wParam in HOTKEYS:
+                if msg.message == WM_HOTKEY and msg.wParam in hotkeys:
                     now = time.monotonic()
                     if now - self._last_trigger > 0.25:
                         self._last_trigger = now
-                        mode = HOTKEYS[msg.wParam][0]
+                        mode = hotkeys[msg.wParam][0]
                         log.info("WM_HOTKEY recebido -> modo=%s", mode)
                         self._on_trigger(mode)
         except Exception:

@@ -1,16 +1,26 @@
 import json
 import os
 import shutil
+import subprocess
 from pathlib import Path
 
 APP_NAME = "ScreenSource"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CONFIG_FILE = ROOT_DIR / "config.json"
 
 PICTURES_DIR = Path.home() / "Pictures" / APP_NAME
 VIDEOS_DIR = Path.home() / "Videos" / APP_NAME
+STARTUP_SHORTCUT = (
+    Path(os.environ.get("APPDATA", ""))
+    / "Microsoft"
+    / "Windows"
+    / "Start Menu"
+    / "Programs"
+    / "Startup"
+    / f"{APP_NAME}.lnk"
+)
 
 DEFAULT_CONFIG = {
     "last_mode": "screenshot",  # screenshot | ocr | record
@@ -20,6 +30,10 @@ DEFAULT_CONFIG = {
     "record_system_enabled": True,
     "selected_mic_name": "",
     "selected_system_name": "",
+    "hotkey_screenshot": "S",
+    "hotkey_ocr": "T",
+    "hotkey_record": "R",
+    "start_with_windows": False,
 }
 
 
@@ -39,6 +53,7 @@ def load_config() -> dict:
                 cfg.update(data)
         except Exception:
             pass
+    cfg["start_with_windows"] = STARTUP_SHORTCUT.exists()
     return cfg
 
 
@@ -50,11 +65,34 @@ def save_config(cfg: dict) -> None:
         pass
 
 
+def set_windows_autostart(enabled: bool) -> bool:
+    """Cria ou remove atalho do ScreenSource na pasta Startup do usuario."""
+    try:
+        if enabled:
+            vbs_path = ROOT_DIR / "run_screensource.vbs"
+            ps_cmd = (
+                f'$ws = New-Object -ComObject WScript.Shell; '
+                f'$sc = $ws.CreateShortcut("{STARTUP_SHORTCUT}"); '
+                f'$sc.TargetPath = "wscript.exe"; '
+                f'$sc.Arguments = """{vbs_path}"""; '
+                f'$sc.WorkingDirectory = "{ROOT_DIR}"; '
+                f'$sc.Save()'
+            )
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], startupinfo=si, check=True)
+            return True
+        else:
+            STARTUP_SHORTCUT.unlink(missing_ok=True)
+            return True
+    except Exception:
+        return False
+
+
 def find_ffmpeg() -> str | None:
     found = shutil.which("ffmpeg")
     if found:
         return found
-    # Fallback para alias do winget no usuario atual
     winget_links = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links" / "ffmpeg.exe"
     if winget_links.exists():
         return str(winget_links)
