@@ -1,4 +1,8 @@
-# ScreenSource
+<p align="left">
+  <img src="assets/ayvu-icone.svg" alt="AYVU" width="44" height="44" />
+</p>
+
+# ScreenSource by AYVU
 
 Utilitario leve de captura de tela, OCR nativo offline e gravacao MP4 com audio (Microfone + Som do Sistema via WASAPI Loopback) para Windows 10/11, com interface inspirada na **Apple Dynamic Island** construida em **PySide6 (Qt 6)**.
 

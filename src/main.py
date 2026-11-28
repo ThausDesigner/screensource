@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from .capture import set_dpi_awareness
 from .config import APP_NAME, PICTURES_DIR, ROOT_DIR, VIDEOS_DIR, ensure_dirs, load_config
 from .hotkey import GlobalHotkeyListener
+from .icons import svg_pixmap
 from .ui_qt import ScreenSourceController
 
 LOG_FILE = ROOT_DIR / "screensource.log"
@@ -30,12 +31,11 @@ def _create_tray_icon() -> QIcon:
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(QPen(QColor("#FFFFFF"), 3))
+    p.setPen(QPen(QColor("#2C2C30"), 2))
     p.setBrush(QBrush(QColor("#000000")))
-    p.drawRoundedRect(4, 4, 56, 56, 18, 18)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QBrush(QColor("#FF3B30")))
-    p.drawEllipse(21, 21, 22, 22)
+    p.drawRoundedRect(2, 2, 60, 60, 18, 18)
+    logo = svg_pixmap("ayvu", "#FFFFFF", 42)
+    p.drawPixmap(11, 11, 42, 42, logo)
     p.end()
     return QIcon(pm)
 

@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 
 from .capture import copy_image_to_clipboard
 from .config import get_pictures_dir
-from .icons import svg_icon
+from .icons import svg_icon, svg_pixmap
 
 
 def _pil_to_qimage(img: Image.Image) -> QImage:
@@ -184,10 +184,11 @@ class PostPrintEditor(QWidget):
         dlay.setSpacing(10)
         dlay.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
 
-        brand = QLabel("ss.")
+        brand = QLabel()
         brand.setFixedSize(36, 36)
         brand.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        brand.setStyleSheet("QLabel { background-color: #FFFFFF; color: #000000; border-radius: 18px; font-family: 'Segoe UI'; font-size: 13px; font-weight: 800; border: none; }")
+        brand.setPixmap(svg_pixmap("ayvu", "#000000", 22))
+        brand.setStyleSheet("QLabel { background-color: #FFFFFF; border-radius: 18px; border: none; }")
         dlay.addWidget(brand)
 
         sep = QFrame()

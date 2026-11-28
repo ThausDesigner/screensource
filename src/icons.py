@@ -20,6 +20,7 @@ SVG_TEMPLATES = {
     "circle": '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="7.5" stroke="{c}" stroke-width="2.1"/></svg>',
     "undo": '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" stroke="{c}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     "chevron": '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="m6 9 6 6 6-6" stroke="{c}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "ayvu": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g fill="{c}" transform="translate(9 9) scale(.82)"><rect x="43" y="2" width="14" height="32" transform="rotate(0 50 50)"/><circle cx="50" cy="10" r="8" transform="rotate(45 50 50)"/><rect x="43" y="2" width="14" height="32" transform="rotate(90 50 50)"/><rect x="43" y="2" width="14" height="32" transform="rotate(135 50 50)"/><rect x="43" y="2" width="14" height="32" transform="rotate(180 50 50)"/><rect x="43" y="2" width="14" height="32" transform="rotate(225 50 50)"/><rect x="43" y="2" width="14" height="32" transform="rotate(270 50 50)"/><rect x="43" y="2" width="14" height="32" transform="rotate(315 50 50)"/></g></svg>',
 }
 
 
