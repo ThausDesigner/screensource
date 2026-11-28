@@ -1,15 +1,15 @@
 import logging
-import queue
 import subprocess
-import threading
-import tkinter as tk
-from PIL import Image, ImageDraw
-import pystray
+import sys
+
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtGui import QAction, QBrush, QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from .capture import set_dpi_awareness
 from .config import APP_NAME, PICTURES_DIR, ROOT_DIR, VIDEOS_DIR, ensure_dirs, load_config
 from .hotkey import GlobalHotkeyListener
-from .ui import ScreenSourceUI
+from .ui_qt import ScreenSourceController
 
 LOG_FILE = ROOT_DIR / "screensource.log"
 logging.basicConfig(
@@ -21,12 +21,23 @@ logging.basicConfig(
 log = logging.getLogger("screensource.main")
 
 
-def _create_tray_icon_image() -> Image.Image:
-    img = Image.new("RGBA", (64, 64), (0, 0, 0, 255))
-    draw = ImageDraw.Draw(img)
-    draw.rounded_rectangle((4, 4, 60, 60), radius=18, outline=(255, 255, 255, 255), width=3)
-    draw.ellipse((21, 21, 43, 43), fill=(255, 59, 48, 255))
-    return img
+class _HotkeyBridge(QObject):
+    triggered = Signal(str)
+
+
+def _create_tray_icon() -> QIcon:
+    pm = QPixmap(64, 64)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(QColor("#FFFFFF"), 3))
+    p.setBrush(QBrush(QColor("#000000")))
+    p.drawRoundedRect(4, 4, 56, 56, 18, 18)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(QColor("#FF3B30")))
+    p.drawEllipse(21, 21, 22, 22)
+    p.end()
+    return QIcon(pm)
 
 
 def main() -> None:
@@ -34,86 +45,115 @@ def main() -> None:
     ensure_dirs()
     cfg = load_config()
 
-    root = tk.Tk()
-    root.withdraw()
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
 
-    events: queue.Queue[tuple[str, str | None]] = queue.Queue()
-
+    bridge = _HotkeyBridge()
     hotkey = GlobalHotkeyListener(
-        on_trigger=lambda mode: events.put(("open", mode)),
+        on_trigger=lambda mode: bridge.triggered.emit(mode),
         key_screenshot=cfg.get("hotkey_screenshot", "S"),
         key_ocr=cfg.get("hotkey_ocr", "T"),
         key_record=cfg.get("hotkey_record", "R"),
     )
-    hotkey.start()
 
-    ui = ScreenSourceUI(root, on_hotkeys_changed=lambda ks, kt, kr: hotkey.update_keys(ks, kt, kr))
+    controller = ScreenSourceController(on_hotkeys_changed=lambda ks, kt, kr: _reload_hotkeys(ks, kt, kr))
+    bridge.triggered.connect(controller.open_selector)
 
-    def on_quit(icon, item):
-        events.put(("quit", None))
+    tray = QSystemTrayIcon(_create_tray_icon(), app)
+    menu = QMenu()
+    menu.setStyleSheet("""
+        QMenu {
+            background-color: #000000;
+            color: #FFFFFF;
+            border: 1px solid #242428;
+            border-radius: 14px;
+            padding: 6px;
+            font-family: "Segoe UI";
+            font-size: 12px;
+        }
+        QMenu::item {
+            padding: 7px 16px;
+            border-radius: 9px;
+        }
+        QMenu::item:selected {
+            background-color: #FFFFFF;
+            color: #000000;
+        }
+        QMenu::separator {
+            height: 1px;
+            background: #242428;
+            margin: 5px 8px;
+        }
+    """)
+
+    act_print = QAction("", menu)
+    act_ocr = QAction("", menu)
+    act_rec = QAction("", menu)
+    act_hist = QAction("Historico recente", menu)
+    act_set = QAction("Configuracoes", menu)
+    act_dir_p = QAction("Pasta de Prints", menu)
+    act_dir_v = QAction("Pasta de Videos", menu)
+    act_quit = QAction("Sair do ScreenSource", menu)
+
+    act_print.triggered.connect(lambda: controller.open_selector("screenshot"))
+    act_ocr.triggered.connect(lambda: controller.open_selector("ocr"))
+    act_rec.triggered.connect(lambda: controller.open_selector("record"))
+    act_hist.triggered.connect(controller.open_history)
+    act_set.triggered.connect(controller.open_settings)
+    act_dir_p.triggered.connect(lambda: subprocess.Popen(["explorer", str(PICTURES_DIR)]))
+    act_dir_v.triggered.connect(lambda: subprocess.Popen(["explorer", str(VIDEOS_DIR)]))
+
+    def do_quit():
+        hotkey.stop()
+        if controller.recorder.is_recording:
+            controller.recorder.stop()
+        tray.hide()
+        app.quit()
+
+    act_quit.triggered.connect(do_quit)
+
+    menu.addAction(act_print)
+    menu.addAction(act_ocr)
+    menu.addAction(act_rec)
+    menu.addSeparator()
+    menu.addAction(act_hist)
+    menu.addAction(act_set)
+    menu.addSeparator()
+    menu.addAction(act_dir_p)
+    menu.addAction(act_dir_v)
+    menu.addSeparator()
+    menu.addAction(act_quit)
+
+    def _update_menu_labels(ks: str, kt: str, kr: str) -> None:
+        act_print.setText(f"Print (Win+Shift+{ks})")
+        act_ocr.setText(f"Texto OCR (Win+Shift+{kt})")
+        act_rec.setText(f"Gravar Tela (Win+Shift+{kr})")
+        tray.setToolTip(f"{APP_NAME} (Win+Shift+{ks}/{kt}/{kr})")
+
+    def _reload_hotkeys(ks: str, kt: str, kr: str) -> None:
+        hotkey.update_keys(ks, kt, kr)
+        _update_menu_labels(ks, kt, kr)
 
     ks = cfg.get("hotkey_screenshot", "S")
     kt = cfg.get("hotkey_ocr", "T")
     kr = cfg.get("hotkey_record", "R")
+    _update_menu_labels(ks, kt, kr)
 
-    menu = pystray.Menu(
-        pystray.MenuItem(f"Print (Win+Shift+{ks})", lambda icon, item: events.put(("open", "screenshot")), default=True),
-        pystray.MenuItem(f"Texto OCR (Win+Shift+{kt})", lambda icon, item: events.put(("open", "ocr"))),
-        pystray.MenuItem(f"Gravar Tela (Win+Shift+{kr})", lambda icon, item: events.put(("open", "record"))),
-        pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Historico recente", lambda icon, item: events.put(("history", None))),
-        pystray.MenuItem("Configuracoes", lambda icon, item: events.put(("settings", None))),
-        pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Pasta de Prints", lambda icon, item: subprocess.Popen(["explorer", str(PICTURES_DIR)])),
-        pystray.MenuItem("Pasta de Videos", lambda icon, item: subprocess.Popen(["explorer", str(VIDEOS_DIR)])),
-        pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Sair", on_quit),
+    tray.setContextMenu(menu)
+    tray.activated.connect(
+        lambda reason: controller.open_selector("screenshot")
+        if reason == QSystemTrayIcon.ActivationReason.DoubleClick
+        else None
     )
-    tray = pystray.Icon(APP_NAME, _create_tray_icon_image(), f"{APP_NAME} (Win+Shift+{ks}/{kt}/{kr})", menu)
-    threading.Thread(target=tray.run, daemon=True).start()
+    tray.show()
 
-    def poll_events() -> None:
-        try:
-            while True:
-                ev, payload = events.get_nowait()
-                if ev == "open":
-                    log.info("Evento 'open' recebido -> modo=%s", payload)
-                    try:
-                        ui.open_selector(payload)
-                    except Exception:
-                        log.exception("Erro ao abrir seletor")
-                elif ev == "settings":
-                    try:
-                        ui.open_settings()
-                    except Exception:
-                        log.exception("Erro ao abrir configuracoes")
-                elif ev == "history":
-                    try:
-                        ui.open_history()
-                    except Exception:
-                        log.exception("Erro ao abrir historico")
-                elif ev == "quit":
-                    hotkey.stop()
-                    if ui.recorder.is_recording:
-                        ui.recorder.stop()
-                    tray.stop()
-                    root.quit()
-                    return
-        except queue.Empty:
-            pass
-        root.after(40, poll_events)
-
-    root.after(40, poll_events)
-    ui.show_toast(APP_NAME, f"Ativo • Win+Shift+{ks} (Print) · {kt} (OCR) · {kr} (Gravar)", duration_ms=3200)
+    hotkey.start()
+    controller.show_toast(APP_NAME, f"Win+Shift+{ks} (Print) · {kt} (OCR) · {kr} (Gravar)", "#30D158", "check")
 
     try:
-        root.mainloop()
+        sys.exit(app.exec())
     finally:
         hotkey.stop()
-        try:
-            tray.stop()
-        except Exception:
-            pass
 
 
 if __name__ == "__main__":
