@@ -1,9 +1,9 @@
-import os
 import subprocess
 import threading
 import tkinter as tk
 from tkinter import ttk
 from pathlib import Path
+from PIL import ImageEnhance, ImageGrab, ImageTk
 
 from .audio import AudioDevice, list_audio_devices
 from .capture import capture_region, get_virtual_screen_rect
@@ -28,10 +28,11 @@ class ScreenSourceUI:
         self.recorder = ScreenRecorder()
 
         self._overlay: tk.Toplevel | None = None
-        self._toolbar: tk.Toplevel | None = None
-        self._audio_panel: tk.Toplevel | None = None
+        self._toolbar_frame: tk.Frame | None = None
+        self._audio_frame: tk.Frame | None = None
         self._rec_bar: tk.Toplevel | None = None
         self._toast: tk.Toplevel | None = None
+        self._bg_photo: ImageTk.PhotoImage | None = None
 
         self._mode = self.cfg.get("last_mode", "screenshot")
         self._mics: list[AudioDevice] = []
@@ -69,19 +70,27 @@ class ScreenSourceUI:
 
         self._v_left, self._v_top, self._v_w, self._v_h = get_virtual_screen_rect()
 
-        # 1. Overlay escuro translúcido cobrindo a tela
+        # Captura a tela congelada e escurece levemente (igual Snipping Tool do Win11)
+        raw_bg = ImageGrab.grab(all_screens=True)
+        dark_bg = ImageEnhance.Brightness(raw_bg).enhance(0.62)
+
+        # Janela unica fullscreen 100% opaca -> barra e controles ficam DENTRO dela (zero bug de Z-order)
         ov = tk.Toplevel(self.root)
         ov.overrideredirect(True)
         ov.attributes("-topmost", True)
-        ov.attributes("-alpha", 0.28)
         ov.geometry(f"{self._v_w}x{self._v_h}+{self._v_left}+{self._v_top}")
-        ov.configure(bg="black", cursor="crosshair")
+        ov.configure(bg="black")
 
         canvas = tk.Canvas(ov, bg="black", highlightthickness=0, cursor="crosshair")
         canvas.pack(fill="both", expand=True)
+
+        self._bg_photo = ImageTk.PhotoImage(dark_bg, master=ov)
+        canvas.create_image(0, 0, anchor="nw", image=self._bg_photo)
+
         canvas.bind("<ButtonPress-1>", self._on_drag_start)
         canvas.bind("<B1-Motion>", self._on_drag_move)
         canvas.bind("<ButtonRelease-1>", self._on_drag_end)
+
         ov.bind("<Escape>", lambda e: self.close_selector())
         ov.bind("1", lambda e: self._set_mode("screenshot"))
         ov.bind("2", lambda e: self._set_mode("ocr"))
@@ -90,24 +99,9 @@ class ScreenSourceUI:
         self._overlay = ov
         self._canvas = canvas
 
-        # 2. Barra flutuante no topo (seletor Print / Texto OCR / Gravar)
-        self._build_toolbar()
-        self.root.after(50, self._raise_panels)
-
-    def _raise_panels(self) -> None:
-        if self._toolbar is not None:
-            try:
-                self._toolbar.lift()
-                self._toolbar.attributes("-topmost", True)
-                self._toolbar.focus_force()
-            except Exception:
-                pass
-        if self._audio_panel is not None:
-            try:
-                self._audio_panel.lift()
-                self._audio_panel.attributes("-topmost", True)
-            except Exception:
-                pass
+        self._build_toolbar(ov)
+        ov.lift()
+        ov.focus_force()
 
     def _sync_audio_defaults(self) -> None:
         mic_names = [m.name for m in self._mics]
@@ -117,19 +111,9 @@ class ScreenSourceUI:
         if self._sys_choice_var.get() not in sys_names:
             self._sys_choice_var.set(sys_names[0] if sys_names else "Nenhuma saida")
 
-    def _build_toolbar(self) -> None:
-        tb = tk.Toplevel(self._overlay or self.root)
-        tb.overrideredirect(True)
-        if self._overlay is not None:
-            tb.transient(self._overlay)
-        tb.attributes("-topmost", True)
-        tb.configure(bg=BORDER_COLOR)
-        tb.bind("<Escape>", lambda e: self.close_selector())
-        tb.bind("1", lambda e: self._set_mode("screenshot"))
-        tb.bind("2", lambda e: self._set_mode("ocr"))
-        tb.bind("3", lambda e: self._set_mode("record"))
-
-        inner = tk.Frame(tb, bg=BG_DARK, padx=10, pady=8)
+    def _build_toolbar(self, parent: tk.Toplevel) -> None:
+        outer = tk.Frame(parent, bg=BORDER_COLOR, cursor="arrow")
+        inner = tk.Frame(outer, bg=BG_DARK, padx=10, pady=8, cursor="arrow")
         inner.pack(padx=1, pady=1)
 
         brand = tk.Label(inner, text=APP_NAME, bg=BG_DARK, fg=FG_MUTED, font=("Segoe UI", 9, "bold"))
@@ -137,9 +121,9 @@ class ScreenSourceUI:
 
         self._mode_buttons.clear()
         modes = [
-            ("screenshot", "Print"),
-            ("ocr", "Texto (OCR)"),
-            ("record", "Gravar"),
+            ("screenshot", "1  Print"),
+            ("ocr", "2  Texto (OCR)"),
+            ("record", "3  Gravar"),
         ]
         for key, label in modes:
             btn = tk.Button(
@@ -197,34 +181,22 @@ class ScreenSourceUI:
         )
         close_btn.pack(side="left", padx=(6, 0))
 
-        tb.update_idletasks()
-        tw = tb.winfo_reqwidth()
-        screen_w = self.root.winfo_screenwidth()
-        tx = max(10, (screen_w - tw) // 2)
-        tb.geometry(f"+{tx}+18")
-        tb.lift()
-        self._toolbar = tb
+        outer.place(relx=0.5, y=18, anchor="n")
+        self._toolbar_frame = outer
 
         if self._mode == "record":
-            self._build_audio_panel()
+            self._build_audio_panel(parent)
 
-    def _build_audio_panel(self) -> None:
-        if self._audio_panel is not None:
-            self._audio_panel.destroy()
-            self._audio_panel = None
+    def _build_audio_panel(self, parent: tk.Toplevel) -> None:
+        if self._audio_frame is not None:
+            self._audio_frame.destroy()
+            self._audio_frame = None
 
-        ap = tk.Toplevel(self._toolbar or self._overlay or self.root)
-        ap.overrideredirect(True)
-        if self._toolbar is not None:
-            ap.transient(self._toolbar)
-        ap.attributes("-topmost", True)
-        ap.configure(bg=BORDER_COLOR)
-        ap.bind("<Escape>", lambda e: self.close_selector())
-
-        box = tk.Frame(ap, bg=BG_PANEL, padx=12, pady=10)
+        outer = tk.Frame(parent, bg=BORDER_COLOR, cursor="arrow")
+        box = tk.Frame(outer, bg=BG_PANEL, padx=12, pady=10, cursor="arrow")
         box.pack(padx=1, pady=1)
 
-        style = ttk.Style(ap)
+        style = ttk.Style(parent)
         style.theme_use("clam")
         style.configure(
             "SS.TCombobox",
@@ -251,6 +223,7 @@ class ScreenSourceUI:
             font=("Segoe UI", 9),
             width=14,
             anchor="w",
+            cursor="hand2",
         ).pack(side="left")
 
         mic_combo = ttk.Combobox(
@@ -280,6 +253,7 @@ class ScreenSourceUI:
             font=("Segoe UI", 9),
             width=14,
             anchor="w",
+            cursor="hand2",
         ).pack(side="left")
 
         sys_combo = ttk.Combobox(
@@ -302,13 +276,8 @@ class ScreenSourceUI:
         )
         hint.pack(anchor="w", pady=(8, 0))
 
-        ap.update_idletasks()
-        aw = ap.winfo_reqwidth()
-        screen_w = self.root.winfo_screenwidth()
-        ax = max(10, (screen_w - aw) // 2)
-        ap.geometry(f"+{ax}+66")
-        ap.lift()
-        self._audio_panel = ap
+        outer.place(relx=0.5, y=68, anchor="n")
+        self._audio_frame = outer
 
     def _set_mode(self, mode: str) -> None:
         self._mode = mode
@@ -316,11 +285,11 @@ class ScreenSourceUI:
         save_config(self.cfg)
         for key, btn in self._mode_buttons.items():
             btn.configure(bg=BG_ACTIVE if key == mode else BG_BTN)
-        if mode == "record":
-            self._build_audio_panel()
-        elif self._audio_panel is not None:
-            self._audio_panel.destroy()
-            self._audio_panel = None
+        if mode == "record" and self._overlay is not None:
+            self._build_audio_panel(self._overlay)
+        elif self._audio_frame is not None:
+            self._audio_frame.destroy()
+            self._audio_frame = None
 
     def _persist_audio_prefs(self) -> None:
         self.cfg["record_mic_enabled"] = bool(self._mic_enabled_var.get())
@@ -330,16 +299,16 @@ class ScreenSourceUI:
         save_config(self.cfg)
 
     def close_selector(self) -> None:
-        for w in (self._audio_panel, self._toolbar, self._overlay):
-            if w is not None:
-                try:
-                    w.destroy()
-                except Exception:
-                    pass
-        self._audio_panel = None
-        self._toolbar = None
+        if self._overlay is not None:
+            try:
+                self._overlay.destroy()
+            except Exception:
+                pass
+        self._audio_frame = None
+        self._toolbar_frame = None
         self._overlay = None
         self._canvas = None
+        self._bg_photo = None
         self._rect_id = None
         self._dim_text_id = None
 
@@ -353,7 +322,7 @@ class ScreenSourceUI:
                 self._canvas.delete(self._dim_text_id)
             self._rect_id = self._canvas.create_rectangle(
                 event.x, event.y, event.x, event.y,
-                outline="#60a5fa", width=2, fill="#1d4ed8", stipple="gray12"
+                outline="#60a5fa", width=2
             )
             self._dim_text_id = self._canvas.create_text(
                 event.x + 8, max(14, event.y - 14),
