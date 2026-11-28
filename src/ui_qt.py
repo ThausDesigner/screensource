@@ -6,7 +6,7 @@ from typing import Callable
 
 from PIL import Image, ImageEnhance, ImageGrab
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal, QObject
-from PySide6.QtGui import QBrush, QColor, QCursor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QBrush, QColor, QCursor, QFont, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -33,6 +33,66 @@ from .editor_qt import PostPrintEditor
 from .icons import svg_icon, svg_pixmap
 from .ocr import capture_and_ocr, extract_text_from_image
 from .recorder import ScreenRecorder
+
+BTN_PRIMARY_CSS = """
+QPushButton {
+    background-color: #FFFFFF;
+    color: #000000;
+    border: none;
+    border-radius: 16px;
+    padding: 0px 16px;
+    font-family: "Segoe UI";
+    font-size: 12px;
+    font-weight: 700;
+}
+QPushButton:hover {
+    background-color: #E4E4E7;
+}
+"""
+
+BTN_SECONDARY_CSS = """
+QPushButton {
+    background-color: #1C1C1E;
+    color: #F5F5F7;
+    border: none;
+    border-radius: 16px;
+    padding: 0px 15px;
+    font-family: "Segoe UI";
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton:hover {
+    background-color: #2C2C2E;
+}
+"""
+
+BTN_MUTED_CSS = """
+QPushButton {
+    background-color: #1C1C1E;
+    color: #A1A1AA;
+    border: none;
+    border-radius: 16px;
+    padding: 0px 15px;
+    font-family: "Segoe UI";
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton:hover {
+    background-color: #2C2C2E;
+    color: #FFFFFF;
+}
+"""
+
+BTN_CLOSE_CSS = """
+QPushButton {
+    background-color: #1C1C1E;
+    border: none;
+    border-radius: 15px;
+}
+QPushButton:hover {
+    background-color: #FF3B30;
+}
+"""
 
 
 def _active_screen_geo() -> QRect:
@@ -102,7 +162,7 @@ class StopCircleButton(QPushButton):
         self._hovered = False
         self.setFixedSize(size, size)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setStyleSheet("background: transparent; border: none;")
+        self.setStyleSheet("QPushButton { background: transparent; border: none; }")
 
     def enterEvent(self, event) -> None:
         self._hovered = True
@@ -149,7 +209,7 @@ class LevelTicksWidget(QWidget):
 
 
 class _WorkerSignals(QObject):
-    screenshot_done = Signal(object, object)  # (PIL.Image, Path | None)
+    screenshot_done = Signal(object, object)
     ocr_done = Signal(str)
     ocr_empty = Signal()
     recording_done = Signal(object, int)
@@ -186,7 +246,7 @@ class CaptureOverlay(QWidget):
         self._dragging = False
         self._start_pt = QPoint()
         self._curr_pt = QPoint()
-        self._expanded_picker: str | None = None  # None | 'mic' | 'sys'
+        self._expanded_picker: str | None = None
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -205,7 +265,6 @@ class CaptureOverlay(QWidget):
         self._build_island_ui()
 
     def _build_island_ui(self) -> None:
-        # Limpa layout antigo se reconstruindo
         old_layout = self._island.layout()
         if old_layout is not None:
             while old_layout.count():
@@ -223,64 +282,12 @@ class CaptureOverlay(QWidget):
                 border: 1px solid #242428;
                 border-radius: {radius}px;
             }}
-            QPushButton.modePill {{
-                background-color: #1C1C1E;
-                color: #F5F5F7;
-                border: none;
-                border-radius: 17px;
-                padding: 7px 15px;
-                font-family: "Segoe UI";
-                font-size: 12px;
-                font-weight: 600;
-            }}
-            QPushButton.modePill:hover {{
-                background-color: #2C2C2E;
-            }}
-            QPushButton.modePillActive {{
-                background-color: #FFFFFF;
-                color: #000000;
-                border: none;
-                border-radius: 17px;
-                padding: 7px 15px;
-                font-family: "Segoe UI";
-                font-size: 12px;
-                font-weight: 700;
-            }}
-            QPushButton.closeCircle {{
-                background-color: #1C1C1E;
-                border: none;
-                border-radius: 17px;
-            }}
-            QPushButton.closeCircle:hover {{
-                background-color: #FF3B30;
-            }}
-            QComboBox {{
-                background-color: #18181B;
-                color: #F5F5F7;
-                border: 1px solid #2C2C30;
-                border-radius: 10px;
-                padding: 6px 12px;
-                font-family: "Segoe UI";
-                font-size: 11.5px;
-            }}
-            QComboBox::drop-down {{
-                border: none;
-                width: 24px;
-            }}
-            QComboBox QAbstractItemView {{
-                background-color: #121215;
-                color: #F5F5F7;
-                border: 1px solid #2C2C30;
-                selection-background-color: #26262A;
-                outline: 0;
-            }}
         """)
 
         main_lay = QVBoxLayout(self._island)
         main_lay.setContentsMargins(12, 9, 12, 12 if is_rec else 9)
-        main_lay.setSpacing(12)
+        main_lay.setSpacing(10)
 
-        # Linha principal da Dynamic Island
         top_row = QHBoxLayout()
         top_row.setSpacing(7)
 
@@ -292,45 +299,63 @@ class CaptureOverlay(QWidget):
         for key, label, icon_name, idle_icon_color in modes:
             active = self._mode == key
             btn = QPushButton(f"  {label}")
-            btn.setProperty("class", "modePillActive" if active else "modePill")
+            btn.setFixedHeight(34)
+            btn.setStyleSheet("""
+                QPushButton {
+                    background-color: #FFFFFF; color: #000000; border: none; border-radius: 17px;
+                    padding: 0px 15px; font-family: "Segoe UI"; font-size: 12px; font-weight: 700;
+                }
+            """ if active else """
+                QPushButton {
+                    background-color: #1C1C1E; color: #F5F5F7; border: none; border-radius: 17px;
+                    padding: 0px 15px; font-family: "Segoe UI"; font-size: 12px; font-weight: 600;
+                }
+                QPushButton:hover { background-color: #2C2C2E; }
+            """)
             btn.setIcon(svg_icon(icon_name, "#000000" if active else idle_icon_color, 15))
             btn.setIconSize(QSize(15, 15))
-            btn.setFixedHeight(34)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda _=False, k=key: self._switch_mode(k))
             top_row.addWidget(btn)
 
-        # Separador vertical sutil
         sep = QFrame()
         sep.setFixedSize(1, 20)
-        sep.setStyleSheet("background-color: #2C2C30; border: none;")
+        sep.setStyleSheet("QFrame { background-color: #2C2C30; border: none; }")
         top_row.addWidget(sep)
 
         btn_full = QPushButton("  Tela cheia")
-        btn_full.setProperty("class", "modePill")
+        btn_full.setFixedHeight(34)
+        btn_full.setStyleSheet("""
+            QPushButton {
+                background-color: #1C1C1E; color: #F5F5F7; border: none; border-radius: 17px;
+                padding: 0px 14px; font-family: "Segoe UI"; font-size: 12px; font-weight: 600;
+            }
+            QPushButton:hover { background-color: #2C2C2E; }
+        """)
         btn_full.setIcon(svg_icon("fullscreen", "#F5F5F7", 14))
         btn_full.setIconSize(QSize(14, 14))
-        btn_full.setFixedHeight(34)
         btn_full.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_full.clicked.connect(self._capture_fullscreen)
         top_row.addWidget(btn_full)
 
         btn_close = QPushButton()
-        btn_close.setProperty("class", "closeCircle")
+        btn_close.setFixedSize(34, 34)
+        btn_close.setStyleSheet("""
+            QPushButton { background-color: #1C1C1E; border: none; border-radius: 17px; }
+            QPushButton:hover { background-color: #FF3B30; }
+        """)
         btn_close.setIcon(svg_icon("close", "#8E8E93", 13))
         btn_close.setIconSize(QSize(13, 13))
-        btn_close.setFixedSize(34, 34)
         btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_close.clicked.connect(self._cancel)
         top_row.addWidget(btn_close)
 
         main_lay.addLayout(top_row)
 
-        # Area expandida Control Center de Audio (modo Gravar)
         if is_rec:
             hsep = QFrame()
             hsep.setFixedHeight(1)
-            hsep.setStyleSheet("background-color: #1F1F24; border: none;")
+            hsep.setStyleSheet("QFrame { background-color: #1F1F24; border: none; }")
             main_lay.addWidget(hsep)
 
             main_lay.addWidget(self._build_audio_row(
@@ -367,7 +392,8 @@ class CaptureOverlay(QWidget):
         options: list[str],
     ) -> QFrame:
         wrap = QFrame()
-        wrap.setStyleSheet("background-color: #141417; border-radius: 16px; border: none;")
+        wrap.setObjectName("AudioCard")
+        wrap.setStyleSheet("QFrame#AudioCard { background-color: #141417; border-radius: 16px; border: none; }")
         wlay = QVBoxLayout(wrap)
         wlay.setContentsMargins(10, 8, 10, 8)
         wlay.setSpacing(6)
@@ -386,7 +412,7 @@ class CaptureOverlay(QWidget):
         tog_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         bg = "#30D158" if enabled else "#2C2C2E"
         ic = "#000000" if enabled else "#8E8E93"
-        tog_btn.setStyleSheet(f"background-color: {bg}; border: none; border-radius: 17px;")
+        tog_btn.setStyleSheet(f"QPushButton {{ background-color: {bg}; border: none; border-radius: 17px; }}")
         tog_btn.setIcon(svg_icon(icon_name, ic, 16))
         tog_btn.setIconSize(QSize(16, 16))
         tog_btn.clicked.connect(lambda _=False: self._toggle_audio_flag(enabled_key))
@@ -394,18 +420,18 @@ class CaptureOverlay(QWidget):
 
         info_btn = QPushButton()
         info_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        info_btn.setStyleSheet("QPushButton { background: transparent; border: none; text-align: left; padding: 2px 4px; border-radius: 8px; } QPushButton:hover { background-color: #1C1C20; }")
+        info_btn.setStyleSheet("QPushButton { background: transparent; border: none; border-radius: 10px; } QPushButton:hover { background-color: #1C1C20; }")
         info_lay = QHBoxLayout(info_btn)
-        info_lay.setContentsMargins(2, 2, 4, 2)
+        info_lay.setContentsMargins(4, 2, 6, 2)
         info_lay.setSpacing(8)
 
         tcol = QVBoxLayout()
         tcol.setSpacing(1)
         l1 = QLabel(title)
-        l1.setStyleSheet("color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; background: transparent;")
+        l1.setStyleSheet("QLabel { color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; background: transparent; border: none; }")
         short_dev = saved if len(saved) <= 38 else saved[:38] + "..."
         l2 = QLabel(short_dev if enabled else "Desativado (mudo)")
-        l2.setStyleSheet("color: #8E8E93; font-family: 'Segoe UI'; font-size: 10.5px; background: transparent;")
+        l2.setStyleSheet("QLabel { color: #8E8E93; font-family: 'Segoe UI'; font-size: 10.5px; background: transparent; border: none; }")
         tcol.addWidget(l1)
         tcol.addWidget(l2)
         info_lay.addLayout(tcol)
@@ -413,7 +439,7 @@ class CaptureOverlay(QWidget):
 
         chev = QLabel()
         chev.setPixmap(svg_pixmap("chevron", "#8E8E93", 14))
-        chev.setStyleSheet("background: transparent;")
+        chev.setStyleSheet("QLabel { background: transparent; border: none; }")
         info_lay.addWidget(chev)
 
         info_btn.setMinimumWidth(370)
@@ -422,11 +448,10 @@ class CaptureOverlay(QWidget):
         row_lay.addWidget(info_btn, 1)
         wlay.addLayout(row_lay)
 
-        # Lista expandida estilo Tela 01 do Figma (com check verde #30D158)
         if self._expanded_picker == picker_id:
             sep = QFrame()
             sep.setFixedHeight(1)
-            sep.setStyleSheet("background-color: #242428; border: none;")
+            sep.setStyleSheet("QFrame { background-color: #242428; border: none; }")
             wlay.addWidget(sep)
 
             for opt in options:
@@ -440,13 +465,13 @@ class CaptureOverlay(QWidget):
                 olay.setContentsMargins(10, 4, 10, 4)
                 olay.setSpacing(8)
                 olbl = QLabel(opt if len(opt) <= 44 else opt[:44] + "...")
-                olbl.setStyleSheet(f"color: {'#FFFFFF' if is_sel else '#A1A1AA'}; font-family: 'Segoe UI'; font-size: 11px; font-weight: {'600' if is_sel else '400'}; background: transparent;")
+                olbl.setStyleSheet(f"QLabel {{ color: {'#FFFFFF' if is_sel else '#A1A1AA'}; font-family: 'Segoe UI'; font-size: 11px; font-weight: {'600' if is_sel else '400'}; background: transparent; border: none; }}")
                 olay.addWidget(olbl)
                 olay.addStretch()
                 if is_sel:
                     chk = QLabel()
                     chk.setPixmap(svg_pixmap("check", "#30D158", 14))
-                    chk.setStyleSheet("background: transparent;")
+                    chk.setStyleSheet("QLabel { background: transparent; border: none; }")
                     olay.addWidget(chk)
                 opt_btn.clicked.connect(lambda _=False, k=selected_key, ek=enabled_key, v=opt: self._pick_device(k, ek, v))
                 wlay.addWidget(opt_btn)
@@ -473,6 +498,7 @@ class CaptureOverlay(QWidget):
         if mode == self._mode:
             return
         self._mode = mode
+        self._expanded_picker = None
         self._cfg["last_mode"] = mode
         self._on_prefs_change()
         self._build_island_ui()
@@ -481,8 +507,8 @@ class CaptureOverlay(QWidget):
         self._switch_mode(mode)
 
     def _capture_fullscreen(self) -> None:
-        primary = QApplication.primaryScreen().geometry()
-        bbox = (primary.x(), primary.y(), primary.x() + primary.width(), primary.y() + primary.height())
+        scr = _active_screen_geo()
+        bbox = (scr.x(), scr.y(), scr.x() + scr.width(), scr.y() + scr.height())
         self.close()
         self.selection_done.emit(bbox, self._mode)
 
@@ -535,21 +561,17 @@ class CaptureOverlay(QWidget):
     def paintEvent(self, event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        # Fundo congelado escurecido
         p.drawPixmap(0, 0, self._dark_pm)
 
         if self._dragging:
             rect = QRect(self._start_pt, self._curr_pt).normalized()
             if rect.width() > 2 and rect.height() > 2:
-                # Area selecionada fica CLARA (tela original nitida, igual Win11/Figma)
                 p.drawPixmap(rect, self._raw_pm, rect)
 
-                # Borda azul Apple #0A84FF
                 p.setPen(QPen(QColor("#0A84FF"), 2))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRect(rect)
 
-                # 4 alcas circulares brancas nos cantos
                 p.setPen(QPen(QColor("#0A84FF"), 1.5))
                 p.setBrush(QBrush(QColor("#FFFFFF")))
                 for cx, cy in [
@@ -560,7 +582,6 @@ class CaptureOverlay(QWidget):
                 ]:
                     p.drawEllipse(QPoint(cx, cy), 4, 4)
 
-                # Badge preto arredondado com dimensoes (ex: 820 × 460)
                 dim_txt = f"{rect.width()} × {rect.height()}"
                 font = QFont("Consolas", 9, QFont.Weight.Bold)
                 p.setFont(font)
@@ -595,7 +616,8 @@ class RecordingIsland(QWidget):
         outer.setContentsMargins(16, 10, 16, 22)
 
         pill = QFrame()
-        pill.setStyleSheet("background-color: #000000; border: 1px solid #242428; border-radius: 28px;")
+        pill.setObjectName("RecPill")
+        pill.setStyleSheet("QFrame#RecPill { background-color: #000000; border: 1px solid #242428; border-radius: 28px; }")
         _apply_shadow(pill, blur=30, y_offset=10, alpha=150)
 
         lay = QHBoxLayout(pill)
@@ -603,11 +625,11 @@ class RecordingIsland(QWidget):
         lay.setSpacing(14)
 
         dot = QLabel("●")
-        dot.setStyleSheet("color: #FF3B30; font-size: 13px; border: none; background: transparent;")
+        dot.setStyleSheet("QLabel { color: #FF3B30; font-size: 13px; border: none; background: transparent; }")
         lay.addWidget(dot)
 
         self._timer_lbl = QLabel("00:00:00")
-        self._timer_lbl.setStyleSheet("color: #FFFFFF; font-family: 'Consolas'; font-size: 15px; font-weight: 700; border: none; background: transparent;")
+        self._timer_lbl.setStyleSheet("QLabel { color: #FFFFFF; font-family: 'Consolas'; font-size: 15px; font-weight: 700; border: none; background: transparent; }")
         lay.addWidget(self._timer_lbl)
 
         lay.addWidget(LevelTicksWidget())
@@ -618,7 +640,7 @@ class RecordingIsland(QWidget):
         if has_sys:
             meta.append("Sis")
         meta_lbl = QLabel(" · ".join(meta))
-        meta_lbl.setStyleSheet("color: #A1A1AA; font-family: 'Consolas'; font-size: 11px; border: none; background: transparent;")
+        meta_lbl.setStyleSheet("QLabel { color: #A1A1AA; font-family: 'Consolas'; font-size: 11px; border: none; background: transparent; }")
         lay.addWidget(meta_lbl)
 
         lay.addWidget(LevelTicksWidget())
@@ -656,8 +678,9 @@ class OcrResultIsland(QWidget):
         outer.setContentsMargins(16, 10, 16, 22)
 
         card = QFrame()
-        card.setFixedWidth(450)
-        card.setStyleSheet("background-color: #000000; border: 1px solid #242428; border-radius: 26px;")
+        card.setObjectName("OcrCard")
+        card.setFixedWidth(460)
+        card.setStyleSheet("QFrame#OcrCard { background-color: #000000; border: 1px solid #242428; border-radius: 26px; }")
         _apply_shadow(card, blur=36, y_offset=12, alpha=165)
 
         lay = QVBoxLayout(card)
@@ -665,26 +688,27 @@ class OcrResultIsland(QWidget):
         lay.setSpacing(12)
 
         head = QHBoxLayout()
+        head.setSpacing(10)
         ic = QLabel()
-        ic.setFixedSize(30, 30)
+        ic.setFixedSize(32, 32)
         ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
         ic.setPixmap(svg_pixmap("ocr", "#000000", 15))
-        ic.setStyleSheet("background-color: #FFFFFF; border-radius: 15px; border: none;")
+        ic.setStyleSheet("QLabel { background-color: #FFFFFF; border-radius: 16px; border: none; }")
         head.addWidget(ic)
 
         tcol = QVBoxLayout()
-        tcol.setSpacing(0)
+        tcol.setSpacing(1)
         t1 = QLabel("Texto coletado (OCR)")
-        t1.setStyleSheet("color: #FFFFFF; font-family: 'Segoe UI'; font-size: 13px; font-weight: 700; border: none; background: transparent;")
+        t1.setStyleSheet("QLabel { color: #FFFFFF; font-family: 'Segoe UI'; font-size: 13px; font-weight: 700; border: none; background: transparent; }")
         t2 = QLabel("Windows OCR Offline • pt-BR")
-        t2.setStyleSheet("color: #8E8E93; font-family: 'Segoe UI'; font-size: 10.5px; border: none; background: transparent;")
+        t2.setStyleSheet("QLabel { color: #8E8E93; font-family: 'Segoe UI'; font-size: 10.5px; border: none; background: transparent; }")
         tcol.addWidget(t1)
         tcol.addWidget(t2)
         head.addLayout(tcol)
         head.addStretch()
 
-        badge = QLabel("  ✓ Copiado  ")
-        badge.setStyleSheet("background-color: #14331D; color: #30D158; border-radius: 11px; padding: 3px 6px; font-family: 'Segoe UI'; font-size: 11px; font-weight: 600; border: none;")
+        badge = QLabel("✓ Copiado")
+        badge.setStyleSheet("QLabel { background-color: #14331D; color: #30D158; border-radius: 11px; padding: 4px 10px; font-family: 'Segoe UI'; font-size: 11px; font-weight: 600; border: none; }")
         head.addWidget(badge)
         lay.addLayout(head)
 
@@ -693,22 +717,24 @@ class OcrResultIsland(QWidget):
             preview_str = preview_str[:220] + "..."
         txt_lbl = QLabel(preview_str)
         txt_lbl.setWordWrap(True)
-        txt_lbl.setStyleSheet("background-color: #141417; color: #E4E4E7; border: 1px solid #27272A; border-radius: 14px; padding: 11px 12px; font-family: 'Consolas'; font-size: 11.5px;")
+        txt_lbl.setStyleSheet("QLabel { background-color: #141417; color: #E4E4E7; border: 1px solid #27272A; border-radius: 14px; padding: 12px 14px; font-family: 'Consolas'; font-size: 11.5px; }")
         lay.addWidget(txt_lbl)
 
         foot = QHBoxLayout()
         foot.setSpacing(8)
         btn_copy = QPushButton("  Copiar novamente")
+        btn_copy.setFixedHeight(32)
         btn_copy.setIcon(svg_icon("copy", "#000000", 13))
         btn_copy.setIconSize(QSize(13, 13))
         btn_copy.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_copy.setStyleSheet("background-color: #FFFFFF; color: #000000; border: none; border-radius: 16px; padding: 7px 14px; font-family: 'Segoe UI'; font-size: 11.5px; font-weight: 700;")
+        btn_copy.setStyleSheet(BTN_PRIMARY_CSS)
         btn_copy.clicked.connect(lambda: (copy_text_to_clipboard(self._text), self.close()))
         foot.addWidget(btn_copy)
 
         btn_close = QPushButton("Fechar")
+        btn_close.setFixedHeight(32)
         btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_close.setStyleSheet("background-color: #1C1C1E; color: #A1A1AA; border: none; border-radius: 16px; padding: 7px 14px; font-family: 'Segoe UI'; font-size: 11.5px; font-weight: 600;")
+        btn_close.setStyleSheet(BTN_MUTED_CSS)
         btn_close.clicked.connect(self.close)
         foot.addWidget(btn_close)
         foot.addStretch()
@@ -719,11 +745,11 @@ class OcrResultIsland(QWidget):
 
         scr = _active_screen_geo()
         self.move(scr.x() + (scr.width() - self.width()) // 2, scr.y() + 6)
-        QTimer.singleShot(7000, self.close)
+        QTimer.singleShot(8000, self.close)
 
 
 class ToastIsland(QWidget):
-    """Mini Dynamic Island de notificacao no topo central (Tela 03 do UI Kit v2)."""
+    """Mini Dynamic Island de notificacao no topo central."""
 
     def __init__(self, title: str, subtitle: str, accent: str = "#30D158", icon_name: str = "check", open_path: Path | None = None, duration_ms: int = 3400) -> None:
         super().__init__()
@@ -739,7 +765,8 @@ class ToastIsland(QWidget):
         outer.setContentsMargins(16, 10, 16, 22)
 
         pill = QFrame()
-        pill.setStyleSheet("background-color: #000000; border: 1px solid #242428; border-radius: 26px;")
+        pill.setObjectName("ToastPill")
+        pill.setStyleSheet("QFrame#ToastPill { background-color: #000000; border: 1px solid #242428; border-radius: 26px; }")
         _apply_shadow(pill, blur=30, y_offset=10, alpha=150)
         if open_path and open_path.exists():
             pill.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -753,15 +780,15 @@ class ToastIsland(QWidget):
         ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
         ic_color = "#000000" if accent in ("#30D158", "#FFFFFF") else "#FFFFFF"
         ic.setPixmap(svg_pixmap(icon_name, ic_color, 15))
-        ic.setStyleSheet(f"background-color: {accent}; border-radius: 16px; border: none;")
+        ic.setStyleSheet(f"QLabel {{ background-color: {accent}; border-radius: 16px; border: none; }}")
         lay.addWidget(ic)
 
         tc = QVBoxLayout()
         tc.setSpacing(1)
         l1 = QLabel(title)
-        l1.setStyleSheet("color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12.5px; font-weight: 700; border: none; background: transparent;")
+        l1.setStyleSheet("QLabel { color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12.5px; font-weight: 700; border: none; background: transparent; }")
         l2 = QLabel(subtitle)
-        l2.setStyleSheet("color: #8E8E93; font-family: 'Segoe UI'; font-size: 11px; border: none; background: transparent;")
+        l2.setStyleSheet("QLabel { color: #8E8E93; font-family: 'Segoe UI'; font-size: 11px; border: none; background: transparent; }")
         tc.addWidget(l1)
         tc.addWidget(l2)
         lay.addLayout(tc)
@@ -798,53 +825,54 @@ class SettingsDialog(QWidget):
         outer.setContentsMargins(18, 18, 18, 24)
 
         card = QFrame()
+        card.setObjectName("SettingsCard")
         card.setFixedWidth(480)
-        card.setStyleSheet("background-color: #000000; border: 1px solid #242428; border-radius: 28px;")
+        card.setStyleSheet("QFrame#SettingsCard { background-color: #000000; border: 1px solid #242428; border-radius: 28px; }")
         _apply_shadow(card, blur=42, y_offset=14, alpha=180)
 
         lay = QVBoxLayout(card)
         lay.setContentsMargins(22, 20, 22, 20)
         lay.setSpacing(12)
 
-        # Header
         head = QHBoxLayout()
+        head.setSpacing(10)
         ic = QLabel()
         ic.setFixedSize(30, 30)
         ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
         ic.setPixmap(svg_pixmap("gear", "#FFFFFF", 15))
-        ic.setStyleSheet("background-color: #1C1C1E; border-radius: 15px; border: none;")
+        ic.setStyleSheet("QLabel { background-color: #1C1C1E; border-radius: 15px; border: none; }")
         head.addWidget(ic)
 
         title = QLabel("Configuracoes")
-        title.setStyleSheet("color: #FFFFFF; font-family: 'Segoe UI'; font-size: 16px; font-weight: 700; border: none; background: transparent;")
+        title.setStyleSheet("QLabel { color: #FFFFFF; font-family: 'Segoe UI'; font-size: 16px; font-weight: 700; border: none; background: transparent; }")
         head.addWidget(title)
         head.addStretch()
 
-        ver = QLabel(f"  v{APP_VERSION}  ")
-        ver.setStyleSheet("background-color: #1C1C1E; color: #8E8E93; border-radius: 10px; padding: 3px 6px; font-family: 'Consolas'; font-size: 10px; font-weight: 700; border: none;")
+        ver = QLabel(f"v{APP_VERSION}")
+        ver.setStyleSheet("QLabel { background-color: #1C1C1E; color: #8E8E93; border-radius: 10px; padding: 3px 9px; font-family: 'Consolas'; font-size: 10px; font-weight: 700; border: none; }")
         head.addWidget(ver)
 
         btn_x = QPushButton()
-        btn_x.setFixedSize(28, 28)
+        btn_x.setFixedSize(30, 30)
         btn_x.setIcon(svg_icon("close", "#8E8E93", 12))
         btn_x.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_x.setStyleSheet("QPushButton { background-color: #1C1C1E; border: none; border-radius: 14px; } QPushButton:hover { background-color: #FF3B30; }")
+        btn_x.setStyleSheet(BTN_CLOSE_CSS)
         btn_x.clicked.connect(self.close)
         head.addWidget(btn_x)
         lay.addLayout(head)
 
-        # Bloco Atalhos por ferramenta
         sc_card = QFrame()
-        sc_card.setStyleSheet("background-color: #141417; border-radius: 16px; border: none;")
+        sc_card.setObjectName("ShortcutsCard")
+        sc_card.setStyleSheet("QFrame#ShortcutsCard { background-color: #141417; border-radius: 16px; border: none; }")
         sc_lay = QVBoxLayout(sc_card)
         sc_lay.setContentsMargins(14, 12, 14, 12)
         sc_lay.setSpacing(8)
 
         sh = QHBoxLayout()
         sh_l = QLabel("ATALHOS POR FERRAMENTA")
-        sh_l.setStyleSheet("color: #636366; font-family: 'Consolas'; font-size: 10px; font-weight: 700; background: transparent;")
+        sh_l.setStyleSheet("QLabel { color: #636366; font-family: 'Consolas'; font-size: 10px; font-weight: 700; background: transparent; border: none; }")
         sh_r = QLabel("Win + Shift + tecla")
-        sh_r.setStyleSheet("color: #636366; font-family: 'Segoe UI'; font-size: 10px; background: transparent;")
+        sh_r.setStyleSheet("QLabel { color: #636366; font-family: 'Segoe UI'; font-size: 10px; background: transparent; border: none; }")
         sh.addWidget(sh_l)
         sh.addStretch()
         sh.addWidget(sh_r)
@@ -857,58 +885,62 @@ class SettingsDialog(QWidget):
             ("hotkey_record", "Gravar tela", "cam", "#FF3B30", "#2A1212"),
         ]:
             r = QHBoxLayout()
+            r.setSpacing(8)
             badge_ic = QLabel()
             badge_ic.setFixedSize(24, 24)
             badge_ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
             badge_ic.setPixmap(svg_pixmap(icon_name, ic_color, 12))
-            badge_ic.setStyleSheet(f"background-color: {ic_bg}; border-radius: 12px;")
+            badge_ic.setStyleSheet(f"QLabel {{ background-color: {ic_bg}; border-radius: 12px; border: none; }}")
             r.addWidget(badge_ic)
 
             lbl = QLabel(label)
-            lbl.setStyleSheet("color: #F4F4F5; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; background: transparent;")
+            lbl.setStyleSheet("QLabel { color: #F4F4F5; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; background: transparent; border: none; }")
             r.addWidget(lbl)
             r.addStretch()
 
             prefix = QLabel("Win + Shift +")
-            prefix.setStyleSheet("color: #8E8E93; font-family: 'Consolas'; font-size: 11px; background: transparent;")
+            prefix.setStyleSheet("QLabel { color: #8E8E93; font-family: 'Consolas'; font-size: 11px; background: transparent; border: none; }")
             r.addWidget(prefix)
 
             inp = QLineEdit(str(self._cfg.get(cfg_key, "S")))
             inp.setMaxLength(1)
             inp.setFixedSize(34, 26)
             inp.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            inp.setStyleSheet("background-color: #26262A; color: #FFFFFF; border: 1px solid #3A3A3F; border-radius: 8px; font-family: 'Consolas'; font-size: 11.5px; font-weight: 700;")
+            inp.setStyleSheet("QLineEdit { background-color: #26262A; color: #FFFFFF; border: 1px solid #3A3A3F; border-radius: 8px; font-family: 'Consolas'; font-size: 11.5px; font-weight: 700; }")
             r.addWidget(inp)
             self._key_inputs[cfg_key] = inp
             sc_lay.addLayout(r)
 
         lay.addWidget(sc_card)
 
-        # FPS Segmented Control
         self._fps = int(self._cfg.get("record_fps", 30))
         fps_card = QFrame()
-        fps_card.setStyleSheet("background-color: #141417; border-radius: 15px; border: none;")
+        fps_card.setObjectName("FpsCard")
+        fps_card.setStyleSheet("QFrame#FpsCard { background-color: #141417; border-radius: 15px; border: none; }")
         fps_lay = QHBoxLayout(fps_card)
         fps_lay.setContentsMargins(14, 10, 14, 10)
 
         ft = QVBoxLayout()
         ft.setSpacing(1)
         ft1 = QLabel("Qualidade de gravacao")
-        ft1.setStyleSheet("color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; background: transparent;")
+        ft1.setStyleSheet("QLabel { color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; background: transparent; border: none; }")
         ft2 = QLabel("MP4 H.264 • Ultrafast (leve em 8 GB)")
-        ft2.setStyleSheet("color: #8E8E93; font-family: 'Segoe UI'; font-size: 10px; background: transparent;")
+        ft2.setStyleSheet("QLabel { color: #8E8E93; font-family: 'Segoe UI'; font-size: 10px; background: transparent; border: none; }")
         ft.addWidget(ft1)
         ft.addWidget(ft2)
         fps_lay.addLayout(ft)
         fps_lay.addStretch()
 
         seg_box = QFrame()
-        seg_box.setStyleSheet("background-color: #26262A; border-radius: 14px;")
+        seg_box.setObjectName("SegBox")
+        seg_box.setStyleSheet("QFrame#SegBox { background-color: #26262A; border-radius: 15px; border: none; }")
         seg_lay = QHBoxLayout(seg_box)
         seg_lay.setContentsMargins(3, 3, 3, 3)
         seg_lay.setSpacing(4)
         self._b30 = QPushButton("30fps")
         self._b60 = QPushButton("60fps")
+        self._b30.setFixedHeight(24)
+        self._b60.setFixedHeight(24)
         self._b30.setCursor(Qt.CursorShape.PointingHandCursor)
         self._b60.setCursor(Qt.CursorShape.PointingHandCursor)
         self._b30.clicked.connect(lambda: self._set_fps(30))
@@ -919,51 +951,52 @@ class SettingsDialog(QWidget):
         fps_lay.addWidget(seg_box)
         lay.addWidget(fps_card)
 
-        # Switches Apple
         self._sw_autostart = AppleSwitch(bool(self._cfg.get("start_with_windows", False)))
         lay.addWidget(self._make_switch_row("Iniciar com o Windows", "Roda silencioso na bandeja", self._sw_autostart))
 
         self._sw_autosave = AppleSwitch(bool(self._cfg.get("save_screenshots", True)))
         lay.addWidget(self._make_switch_row("Salvar prints automaticamente", "Copia para clipboard + salva PNG", self._sw_autosave))
 
-        # Pasta de destino (5a linha da Tela 05 do Figma)
         self._output_dir = str(self._cfg.get("output_dir", "")).strip()
         dir_card = QFrame()
-        dir_card.setStyleSheet("background-color: #141417; border-radius: 15px; border: none;")
+        dir_card.setObjectName("DirCard")
+        dir_card.setStyleSheet("QFrame#DirCard { background-color: #141417; border-radius: 15px; border: none; }")
         dir_lay = QHBoxLayout(dir_card)
         dir_lay.setContentsMargins(14, 10, 14, 10)
         dc = QVBoxLayout()
         dc.setSpacing(1)
         dl1 = QLabel("Pasta de destino")
-        dl1.setStyleSheet("color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; background: transparent;")
+        dl1.setStyleSheet("QLabel { color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; background: transparent; border: none; }")
         self._dir_sub = QLabel(self._output_dir if self._output_dir else "Imagens & Videos\\ScreenSource (padrao)")
-        self._dir_sub.setStyleSheet("color: #8E8E93; font-family: 'Segoe UI'; font-size: 10px; background: transparent;")
+        self._dir_sub.setStyleSheet("QLabel { color: #8E8E93; font-family: 'Segoe UI'; font-size: 10px; background: transparent; border: none; }")
         dc.addWidget(dl1)
         dc.addWidget(self._dir_sub)
         dir_lay.addLayout(dc)
         dir_lay.addStretch()
 
         btn_dir = QPushButton("  Alterar")
+        btn_dir.setFixedHeight(28)
         btn_dir.setIcon(svg_icon("folder", "#FFFFFF", 13))
         btn_dir.setIconSize(QSize(13, 13))
         btn_dir.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_dir.setStyleSheet("QPushButton { background-color: #26262A; color: #FFFFFF; border: none; border-radius: 10px; padding: 6px 12px; font-family: 'Segoe UI'; font-size: 11px; font-weight: 600; } QPushButton:hover { background-color: #3A3A3F; }")
+        btn_dir.setStyleSheet("QPushButton { background-color: #26262A; color: #FFFFFF; border: none; border-radius: 10px; padding: 0px 12px; font-family: 'Segoe UI'; font-size: 11px; font-weight: 600; } QPushButton:hover { background-color: #3A3A3F; }")
         btn_dir.clicked.connect(self._pick_output_dir)
         dir_lay.addWidget(btn_dir)
         lay.addWidget(dir_card)
 
-        # Footer buttons
         foot = QHBoxLayout()
         foot.setSpacing(8)
         btn_save = QPushButton("Salvar alteracoes")
+        btn_save.setFixedHeight(34)
         btn_save.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_save.setStyleSheet("background-color: #FFFFFF; color: #000000; border: none; border-radius: 17px; padding: 8px 18px; font-family: 'Segoe UI'; font-size: 12px; font-weight: 700;")
+        btn_save.setStyleSheet(BTN_PRIMARY_CSS.replace("16px", "17px"))
         btn_save.clicked.connect(self._on_save)
         foot.addWidget(btn_save)
 
         btn_cancel = QPushButton("Cancelar")
+        btn_cancel.setFixedHeight(34)
         btn_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_cancel.setStyleSheet("background-color: #1C1C1E; color: #A1A1AA; border: none; border-radius: 17px; padding: 8px 16px; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600;")
+        btn_cancel.setStyleSheet(BTN_MUTED_CSS.replace("16px", "17px"))
         btn_cancel.clicked.connect(self.close)
         foot.addWidget(btn_cancel)
         foot.addStretch()
@@ -976,15 +1009,16 @@ class SettingsDialog(QWidget):
 
     def _make_switch_row(self, title: str, sub: str, sw: AppleSwitch) -> QFrame:
         card = QFrame()
-        card.setStyleSheet("background-color: #141417; border-radius: 15px; border: none;")
+        card.setObjectName("SwitchCard")
+        card.setStyleSheet("QFrame#SwitchCard { background-color: #141417; border-radius: 15px; border: none; }")
         lay = QHBoxLayout(card)
         lay.setContentsMargins(14, 10, 14, 10)
         tc = QVBoxLayout()
         tc.setSpacing(1)
         l1 = QLabel(title)
-        l1.setStyleSheet("color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; background: transparent;")
+        l1.setStyleSheet("QLabel { color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; background: transparent; border: none; }")
         l2 = QLabel(sub)
-        l2.setStyleSheet("color: #8E8E93; font-family: 'Segoe UI'; font-size: 10px; background: transparent;")
+        l2.setStyleSheet("QLabel { color: #8E8E93; font-family: 'Segoe UI'; font-size: 10px; background: transparent; border: none; }")
         tc.addWidget(l1)
         tc.addWidget(l2)
         lay.addLayout(tc)
@@ -997,8 +1031,8 @@ class SettingsDialog(QWidget):
         self._refresh_fps_btns()
 
     def _refresh_fps_btns(self) -> None:
-        active_css = "background-color: #FFFFFF; color: #000000; border: none; border-radius: 11px; padding: 4px 11px; font-family: 'Consolas'; font-size: 10.5px; font-weight: 700;"
-        idle_css = "background-color: transparent; color: #A1A1AA; border: none; border-radius: 11px; padding: 4px 11px; font-family: 'Consolas'; font-size: 10.5px; font-weight: 600;"
+        active_css = "QPushButton { background-color: #FFFFFF; color: #000000; border: none; border-radius: 12px; padding: 0px 12px; font-family: 'Consolas'; font-size: 10.5px; font-weight: 700; }"
+        idle_css = "QPushButton { background-color: transparent; color: #A1A1AA; border: none; border-radius: 12px; padding: 0px 12px; font-family: 'Consolas'; font-size: 10.5px; font-weight: 600; }"
         self._b30.setStyleSheet(active_css if self._fps == 30 else idle_css)
         self._b60.setStyleSheet(active_css if self._fps == 60 else idle_css)
 
@@ -1053,8 +1087,9 @@ class HistoryDialog(QWidget):
         outer.setContentsMargins(18, 18, 18, 24)
 
         card = QFrame()
-        card.setFixedWidth(380)
-        card.setStyleSheet("background-color: #000000; border: 1px solid #242428; border-radius: 26px;")
+        card.setObjectName("HistoryCard")
+        card.setFixedWidth(390)
+        card.setStyleSheet("QFrame#HistoryCard { background-color: #000000; border: 1px solid #242428; border-radius: 26px; }")
         _apply_shadow(card, blur=38, y_offset=12, alpha=175)
 
         lay = QVBoxLayout(card)
@@ -1063,18 +1098,18 @@ class HistoryDialog(QWidget):
 
         head = QHBoxLayout()
         t = QLabel("Recentes")
-        t.setStyleSheet("color: #FFFFFF; font-family: 'Segoe UI'; font-size: 15px; font-weight: 700; border: none; background: transparent;")
+        t.setStyleSheet("QLabel { color: #FFFFFF; font-family: 'Segoe UI'; font-size: 15px; font-weight: 700; border: none; background: transparent; }")
         head.addWidget(t)
         head.addStretch()
         cnt = QLabel(f"{len(history)} itens")
-        cnt.setStyleSheet("color: #8E8E93; font-family: 'Consolas'; font-size: 10.5px; border: none; background: transparent;")
+        cnt.setStyleSheet("QLabel { color: #8E8E93; font-family: 'Consolas'; font-size: 10.5px; border: none; background: transparent; }")
         head.addWidget(cnt)
 
         bx = QPushButton()
-        bx.setFixedSize(26, 26)
+        bx.setFixedSize(28, 28)
         bx.setIcon(svg_icon("close", "#8E8E93", 11))
         bx.setCursor(Qt.CursorShape.PointingHandCursor)
-        bx.setStyleSheet("QPushButton { background-color: #1C1C1E; border: none; border-radius: 13px; } QPushButton:hover { background-color: #FF3B30; }")
+        bx.setStyleSheet("QPushButton { background-color: #1C1C1E; border: none; border-radius: 14px; } QPushButton:hover { background-color: #FF3B30; }")
         bx.clicked.connect(self.close)
         head.addWidget(bx)
         lay.addLayout(head)
@@ -1082,12 +1117,13 @@ class HistoryDialog(QWidget):
         if not history:
             empty = QLabel("Nenhuma captura nesta sessao.\nUse Win+Shift+S, T ou R para comecar.")
             empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            empty.setStyleSheet("background-color: #141417; color: #8E8E93; border-radius: 16px; padding: 22px; font-family: 'Segoe UI'; font-size: 11.5px; border: none;")
+            empty.setStyleSheet("QLabel { background-color: #141417; color: #8E8E93; border-radius: 16px; padding: 22px; font-family: 'Segoe UI'; font-size: 11.5px; border: none; }")
             lay.addWidget(empty)
         else:
             for item in history[:6]:
                 row = QFrame()
-                row.setStyleSheet("background-color: #141417; border-radius: 16px; border: none;")
+                row.setObjectName("HistoryRow")
+                row.setStyleSheet("QFrame#HistoryRow { background-color: #141417; border-radius: 16px; border: none; }")
                 rl = QHBoxLayout(row)
                 rl.setContentsMargins(10, 10, 10, 10)
                 rl.setSpacing(10)
@@ -1101,15 +1137,15 @@ class HistoryDialog(QWidget):
                 ic.setFixedSize(32, 32)
                 ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 ic.setPixmap(svg_pixmap(ic_key, ic_fg, 14))
-                ic.setStyleSheet(f"background-color: {ic_bg}; border-radius: 16px;")
+                ic.setStyleSheet(f"QLabel {{ background-color: {ic_bg}; border-radius: 16px; border: none; }}")
                 rl.addWidget(ic)
 
                 tc = QVBoxLayout()
                 tc.setSpacing(1)
                 l1 = QLabel(item["title"])
-                l1.setStyleSheet("color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; background: transparent;")
+                l1.setStyleSheet("QLabel { color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; background: transparent; border: none; }")
                 l2 = QLabel(item["meta"])
-                l2.setStyleSheet("color: #8E8E93; font-family: 'Segoe UI'; font-size: 10px; background: transparent;")
+                l2.setStyleSheet("QLabel { color: #8E8E93; font-family: 'Segoe UI'; font-size: 10px; background: transparent; border: none; }")
                 tc.addWidget(l1)
                 tc.addWidget(l2)
                 rl.addLayout(tc)
@@ -1127,8 +1163,9 @@ class HistoryDialog(QWidget):
                             subprocess.Popen(["explorer", "/select,", str(it["path"])])
 
                 btn = QPushButton("Abrir" if kind == "video" else "Copiar")
+                btn.setFixedHeight(28)
                 btn.setCursor(Qt.CursorShape.PointingHandCursor)
-                btn.setStyleSheet("QPushButton { background-color: #26262A; color: #FFFFFF; border: none; border-radius: 13px; padding: 5px 12px; font-family: 'Segoe UI'; font-size: 11px; font-weight: 600; } QPushButton:hover { background-color: #FFFFFF; color: #000000; }")
+                btn.setStyleSheet("QPushButton { background-color: #26262A; color: #FFFFFF; border: none; border-radius: 14px; padding: 0px 14px; font-family: 'Segoe UI'; font-size: 11px; font-weight: 600; } QPushButton:hover { background-color: #FFFFFF; color: #000000; }")
                 btn.clicked.connect(make_act)
                 rl.addWidget(btn)
                 lay.addWidget(row)
@@ -1151,7 +1188,7 @@ class HistoryDialog(QWidget):
 
 
 class ScreenSourceController(QObject):
-    """Orquestra Overlay, OCR, Gravacao, Configuracoes, Historico e Toasts em Qt 6."""
+    """Orquestra Overlay, Editor, OCR, Gravacao, Configuracoes, Historico e Toasts em Qt 6."""
 
     def __init__(self, on_hotkeys_changed: Callable[[str, str, str], None] | None = None) -> None:
         super().__init__()
@@ -1240,7 +1277,6 @@ class ScreenSourceController(QObject):
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_screenshot_done(self, pil_img, path) -> None:
-        # Ja copiou para o clipboard; abre tambem o Editor Pos-Print (Tela 03 do Figma)
         if self._editor is not None:
             self._editor.close()
         ed = PostPrintEditor(pil_img, path, self.cfg)
