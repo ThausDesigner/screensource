@@ -96,13 +96,21 @@ class ScreenSourceUI:
         self._rec_timer_label: tk.Label | None = None
         self._rec_timer_job = None
 
-    def open_selector(self) -> None:
+    def open_selector(self, initial_mode: str | None = None) -> None:
         if self.recorder.is_recording:
             self._stop_recording()
             return
         if self._overlay is not None:
+            if initial_mode and initial_mode != self._mode:
+                self._set_mode(initial_mode)
+                return
             self.close_selector()
             return
+
+        if initial_mode in ("screenshot", "ocr", "record"):
+            self._mode = initial_mode
+            self.cfg["last_mode"] = initial_mode
+            save_config(self.cfg)
 
         self._mics, self._systems = list_audio_devices()
         self._sync_audio_defaults()

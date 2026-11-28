@@ -38,32 +38,35 @@ def main() -> None:
     root.withdraw()
 
     ui = ScreenSourceUI(root)
-    events: queue.Queue[str] = queue.Queue()
+    events: queue.Queue[tuple[str, str | None]] = queue.Queue()
 
-    hotkey = GlobalHotkeyListener(on_trigger=lambda: events.put("open"))
+    hotkey = GlobalHotkeyListener(on_trigger=lambda mode: events.put(("open", mode)))
     hotkey.start()
 
     def on_quit(icon, item):
-        events.put("quit")
+        events.put(("quit", None))
 
     menu = pystray.Menu(
-        pystray.MenuItem("Capturar (Win+Shift+S)", lambda icon, item: events.put("open"), default=True),
+        pystray.MenuItem("Print (Win+Shift+S)", lambda icon, item: events.put(("open", "screenshot")), default=True),
+        pystray.MenuItem("Texto OCR (Win+Shift+T)", lambda icon, item: events.put(("open", "ocr"))),
+        pystray.MenuItem("Gravar Tela (Win+Shift+R)", lambda icon, item: events.put(("open", "record"))),
+        pystray.Menu.SEPARATOR,
         pystray.MenuItem("Pasta de Prints", lambda icon, item: subprocess.Popen(["explorer", str(PICTURES_DIR)])),
         pystray.MenuItem("Pasta de Videos", lambda icon, item: subprocess.Popen(["explorer", str(VIDEOS_DIR)])),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Sair", on_quit),
     )
-    tray = pystray.Icon(APP_NAME, _create_tray_icon_image(), f"{APP_NAME} (Win+Shift+S)", menu)
+    tray = pystray.Icon(APP_NAME, _create_tray_icon_image(), f"{APP_NAME} (Win+Shift+S/T/R)", menu)
     threading.Thread(target=tray.run, daemon=True).start()
 
     def poll_events() -> None:
         try:
             while True:
-                ev = events.get_nowait()
+                ev, payload = events.get_nowait()
                 if ev == "open":
-                    log.info("Evento 'open' recebido -> abrindo seletor")
+                    log.info("Evento 'open' recebido -> modo=%s", payload)
                     try:
-                        ui.open_selector()
+                        ui.open_selector(payload)
                     except Exception:
                         log.exception("Erro ao abrir seletor")
                 elif ev == "quit":

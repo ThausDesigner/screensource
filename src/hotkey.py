@@ -13,9 +13,16 @@ WM_QUIT = 0x0012
 MOD_SHIFT = 0x0004
 MOD_WIN = 0x0008
 MOD_NOREPEAT = 0x4000
-VK_S = 0x53
 
-HOTKEY_ID = 1
+VK_S = 0x53  # Print
+VK_T = 0x54  # Texto (OCR)
+VK_R = 0x52  # Gravar
+
+HOTKEYS = {
+    1: ("screenshot", VK_S, "Win+Shift+S"),
+    2: ("ocr", VK_T, "Win+Shift+T"),
+    3: ("record", VK_R, "Win+Shift+R"),
+}
 
 user32 = ctypes.windll.user32
 kernel32 = ctypes.windll.kernel32
@@ -32,15 +39,15 @@ kernel32.GetCurrentThreadId.restype = wt.DWORD
 
 
 class GlobalHotkeyListener:
-    """Registra o atalho global oficial Win+Shift+S via Win32 RegisterHotKey."""
+    """Registra os atalhos globais Win+Shift+S (Print), Win+Shift+T (OCR) e Win+Shift+R (Gravar)."""
 
-    def __init__(self, on_trigger: Callable[[], None]):
+    def __init__(self, on_trigger: Callable[[str], None]):
         self._on_trigger = on_trigger
         self._thread: threading.Thread | None = None
         self._thread_id: int | None = None
         self._last_trigger = 0.0
         self._running = False
-        self.registered = False
+        self.registered_ids: list[int] = []
 
     def start(self) -> None:
         if self._running:
@@ -56,25 +63,32 @@ class GlobalHotkeyListener:
 
     def _run(self) -> None:
         self._thread_id = kernel32.GetCurrentThreadId()
-        ok = user32.RegisterHotKey(None, HOTKEY_ID, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, VK_S)
-        err = kernel32.GetLastError()
-        self.registered = bool(ok)
-        log.info("RegisterHotKey(Win+Shift+S) -> ok=%s err=%s", ok, err)
-        if not ok:
+        self.registered_ids = []
+
+        for hid, (mode, vk, label) in HOTKEYS.items():
+            ok = user32.RegisterHotKey(None, hid, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, vk)
+            err = kernel32.GetLastError()
+            log.info("RegisterHotKey(%s -> %s) -> ok=%s err=%s", label, mode, ok, err)
+            if ok:
+                self.registered_ids.append(hid)
+
+        if not self.registered_ids:
             self._running = False
             return
 
         msg = wt.MSG()
         try:
             while self._running and user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-                if msg.message == WM_HOTKEY and msg.wParam == HOTKEY_ID:
+                if msg.message == WM_HOTKEY and msg.wParam in HOTKEYS:
                     now = time.monotonic()
-                    if now - self._last_trigger > 0.30:
+                    if now - self._last_trigger > 0.25:
                         self._last_trigger = now
-                        log.info("WM_HOTKEY recebido -> disparando callback")
-                        self._on_trigger()
+                        mode = HOTKEYS[msg.wParam][0]
+                        log.info("WM_HOTKEY recebido -> modo=%s", mode)
+                        self._on_trigger(mode)
         except Exception:
             log.exception("Erro no loop de hotkey")
         finally:
-            user32.UnregisterHotKey(None, HOTKEY_ID)
-            self.registered = False
+            for hid in self.registered_ids:
+                user32.UnregisterHotKey(None, hid)
+            self.registered_ids = []
