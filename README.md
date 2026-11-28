@@ -1,13 +1,27 @@
 # ScreenSource
 
-Ferramenta leve de captura, OCR nativo offline e gravacao de tela com audio (microfone + som do sistema via WASAPI Loopback) no Windows 10, acionada pelo atalho global `Win + Shift + S`.
+Utilitario leve de captura de tela, OCR nativo offline e gravacao MP4 com audio (Microfone + Som do Sistema via WASAPI Loopback) para Windows 10/11, com interface inspirada na **Apple Dynamic Island** construida em **PySide6 (Qt 6)**.
 
-## Recursos atuais (v0.1.0)
-- **Atalho global `Win + Shift + S`:** abre a barra seletora flutuante no topo da tela.
-- **Print:** recorte de regiao ou tela inteira, copia direto para a area de transferencia e salva PNG em `Imagens\ScreenSource`.
-- **Texto (OCR):** extrai texto offline usando o motor OCR nativo do Windows (`pt-BR`) e copia direto para a area de transferencia.
-- **Gravar (MP4):** gravacao de regiao ou tela inteira via FFmpeg (`gdigrab`) com selecao independente de **Microfone** e **Som do Sistema** (WASAPI Loopback, sem precisar de driver virtual). Salva em `Videos\ScreenSource`.
+## Recursos (v0.4.0)
+- **Atalhos globais diretos** (customizaveis nas Configuracoes):
+  - `Win + Shift + S` - Print de regiao ou tela inteira
+  - `Win + Shift + T` - Extrair texto (OCR nativo offline em `pt-BR`)
+  - `Win + Shift + R` - Gravar tela em MP4 com selecao de Microfone e Som do Sistema
+- **Editor Pos-Print (`ss.`):** barra flutuante com retangulo, linha, seta, circulo, desfazer (`Ctrl+Z`), seletor de cores e acoes rapidas (`Copiar`, `Salvar PNG`, `Extrair Texto`).
+- **Gravacao com audio WASAPI nativo:** grava microfone e/ou som do sistema (loopback) sem precisar de driver virtual, mixando em MP4 H.264 via FFmpeg.
+- **Dynamic Island de gravacao ativa:** cronometro, reguas de nivel, FPS e botao circular Stop.
+- **Configuracoes & Recentes:** atalhos editaveis por ferramenta, 30/60fps, iniciar com o Windows, pasta de destino customizavel e historico rapido na bandeja.
 
-## Como rodar
-- Modo silencioso (sem terminal): execute `run_screensource.vbs`
-- Modo debug (com terminal): execute `run_screensource.bat`
+## Requisitos
+- Windows 10 ou 11
+- Python 3.11+
+- FFmpeg (`winget install Gyan.FFmpeg`)
+
+## Instalacao e uso
+```powershell
+python -m venv .venv
+.\.venv\Scripts\pip install -r requirements.txt
+```
+
+- **Modo silencioso (sem terminal):** execute `run_screensource.vbs`
+- **Modo debug (com console):** execute `run_screensource.bat`

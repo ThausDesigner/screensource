@@ -1,3 +1,3 @@
 @echo off
-cd /d "C:\Users\matha\Documents\Brain\Projetos\screensource"
+cd /d "%~dp0"
 ".venv\Scripts\python.exe" -m src.main
