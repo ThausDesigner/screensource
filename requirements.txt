@@ -1,0 +1,4 @@
+pillow
+pyaudiowpatch
+numpy
+pystray

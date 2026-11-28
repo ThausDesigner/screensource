@@ -1,0 +1,113 @@
+import ctypes
+import ctypes.wintypes as wt
+import io
+from datetime import datetime
+from pathlib import Path
+from PIL import Image, ImageGrab
+
+from .config import PICTURES_DIR, ensure_dirs
+
+CF_DIB = 8
+CF_UNICODETEXT = 13
+GMEM_MOVEABLE = 0x0002
+
+user32 = ctypes.windll.user32
+kernel32 = ctypes.windll.kernel32
+
+kernel32.GlobalAlloc.argtypes = [wt.UINT, ctypes.c_size_t]
+kernel32.GlobalAlloc.restype = wt.HGLOBAL
+kernel32.GlobalLock.argtypes = [wt.HGLOBAL]
+kernel32.GlobalLock.restype = ctypes.c_void_p
+kernel32.GlobalUnlock.argtypes = [wt.HGLOBAL]
+kernel32.GlobalUnlock.restype = wt.BOOL
+kernel32.GlobalFree.argtypes = [wt.HGLOBAL]
+kernel32.GlobalFree.restype = wt.HGLOBAL
+
+user32.OpenClipboard.argtypes = [wt.HWND]
+user32.OpenClipboard.restype = wt.BOOL
+user32.EmptyClipboard.restype = wt.BOOL
+user32.SetClipboardData.argtypes = [wt.UINT, wt.HANDLE]
+user32.SetClipboardData.restype = wt.HANDLE
+user32.CloseClipboard.restype = wt.BOOL
+
+
+def set_dpi_awareness() -> None:
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+def get_virtual_screen_rect() -> tuple[int, int, int, int]:
+    """Retorna (left, top, width, height) cobrindo todos os monitores."""
+    left = user32.GetSystemMetrics(76)    # SM_XVIRTUALSCREEN
+    top = user32.GetSystemMetrics(77)     # SM_YVIRTUALSCREEN
+    width = user32.GetSystemMetrics(78)   # SM_CXVIRTUALSCREEN
+    height = user32.GetSystemMetrics(79)  # SM_CYVIRTUALSCREEN
+    return left, top, width, height
+
+
+def copy_image_to_clipboard(img: Image.Image) -> bool:
+    output = io.BytesIO()
+    img.convert("RGB").save(output, "BMP")
+    dib_data = output.getvalue()[14:]  # Remove cabecalho BMP de 14 bytes
+    output.close()
+
+    h_mem = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(dib_data))
+    if not h_mem:
+        return False
+    ptr = kernel32.GlobalLock(h_mem)
+    if not ptr:
+        kernel32.GlobalFree(h_mem)
+        return False
+    ctypes.memmove(ptr, dib_data, len(dib_data))
+    kernel32.GlobalUnlock(h_mem)
+
+    if not user32.OpenClipboard(None):
+        kernel32.GlobalFree(h_mem)
+        return False
+    try:
+        user32.EmptyClipboard()
+        res = user32.SetClipboardData(CF_DIB, h_mem)
+        return bool(res)
+    finally:
+        user32.CloseClipboard()
+
+
+def copy_text_to_clipboard(text: str) -> bool:
+    encoded = (text + "\0").encode("utf-16-le")
+    h_mem = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(encoded))
+    if not h_mem:
+        return False
+    ptr = kernel32.GlobalLock(h_mem)
+    if not ptr:
+        kernel32.GlobalFree(h_mem)
+        return False
+    ctypes.memmove(ptr, encoded, len(encoded))
+    kernel32.GlobalUnlock(h_mem)
+
+    if not user32.OpenClipboard(None):
+        kernel32.GlobalFree(h_mem)
+        return False
+    try:
+        user32.EmptyClipboard()
+        res = user32.SetClipboardData(CF_UNICODETEXT, h_mem)
+        return bool(res)
+    finally:
+        user32.CloseClipboard()
+
+
+def capture_region(bbox: tuple[int, int, int, int], save_to_disk: bool = True) -> tuple[Image.Image, Path | None]:
+    """Captura bbox (x1, y1, x2, y2), copia para o clipboard e opcionalmente salva PNG."""
+    img = ImageGrab.grab(bbox=bbox, all_screens=True)
+    copy_image_to_clipboard(img)
+    saved_path = None
+    if save_to_disk:
+        ensure_dirs()
+        ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        saved_path = PICTURES_DIR / f"ScreenSource_{ts}.png"
+        img.save(saved_path, "PNG")
+    return img, saved_path
