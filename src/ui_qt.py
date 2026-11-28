@@ -9,7 +9,7 @@ from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal, QObject
 from PySide6.QtGui import QBrush, QColor, QCursor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
-    QComboBox,
+    QFileDialog,
     QFrame,
     QGraphicsDropShadowEffect,
     QHBoxLayout,
@@ -29,9 +29,15 @@ from .config import (
     save_config,
     set_windows_autostart,
 )
+from .editor_qt import PostPrintEditor
 from .icons import svg_icon, svg_pixmap
-from .ocr import capture_and_ocr
+from .ocr import capture_and_ocr, extract_text_from_image
 from .recorder import ScreenRecorder
+
+
+def _active_screen_geo() -> QRect:
+    scr = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
+    return scr.availableGeometry()
 
 
 def _pil_to_qpixmap(img: Image.Image) -> QPixmap:
@@ -143,7 +149,7 @@ class LevelTicksWidget(QWidget):
 
 
 class _WorkerSignals(QObject):
-    screenshot_done = Signal(str, str, object)
+    screenshot_done = Signal(object, object)  # (PIL.Image, Path | None)
     ocr_done = Signal(str)
     ocr_empty = Signal()
     recording_done = Signal(object, int)
@@ -180,6 +186,7 @@ class CaptureOverlay(QWidget):
         self._dragging = False
         self._start_pt = QPoint()
         self._curr_pt = QPoint()
+        self._expanded_picker: str | None = None  # None | 'mic' | 'sys'
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -327,6 +334,7 @@ class CaptureOverlay(QWidget):
             main_lay.addWidget(hsep)
 
             main_lay.addWidget(self._build_audio_row(
+                "mic",
                 "Microfone",
                 "mic",
                 "record_mic_enabled",
@@ -334,6 +342,7 @@ class CaptureOverlay(QWidget):
                 [m.name for m in self._mics] or ["Nenhum microfone"],
             ))
             main_lay.addWidget(self._build_audio_row(
+                "sys",
                 "Som do Sistema",
                 "speaker",
                 "record_system_enabled",
@@ -342,70 +351,123 @@ class CaptureOverlay(QWidget):
             ))
 
         self._island.adjustSize()
-        primary = QApplication.primaryScreen().geometry()
-        ix = (primary.x() - self._v_left) + (primary.width() - self._island.width()) // 2
-        iy = (primary.y() - self._v_top) + 16
+        scr = _active_screen_geo()
+        ix = (scr.x() - self._v_left) + (scr.width() - self._island.width()) // 2
+        iy = (scr.y() - self._v_top) + 14
         self._island.move(ix, iy)
         self._island.raise_()
 
     def _build_audio_row(
         self,
+        picker_id: str,
         title: str,
         icon_name: str,
         enabled_key: str,
         selected_key: str,
         options: list[str],
     ) -> QFrame:
-        row_card = QFrame()
-        row_card.setStyleSheet("background-color: #141417; border-radius: 15px;")
-        lay = QHBoxLayout(row_card)
-        lay.setContentsMargins(10, 8, 10, 8)
-        lay.setSpacing(10)
+        wrap = QFrame()
+        wrap.setStyleSheet("background-color: #141417; border-radius: 16px; border: none;")
+        wlay = QVBoxLayout(wrap)
+        wlay.setContentsMargins(10, 8, 10, 8)
+        wlay.setSpacing(6)
+
+        row_lay = QHBoxLayout()
+        row_lay.setSpacing(10)
 
         enabled = bool(self._cfg.get(enabled_key, True))
-        tog_btn = QPushButton()
-        tog_btn.setFixedSize(32, 32)
-        tog_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-
-        def style_toggle(is_on: bool):
-            bg = "#30D158" if is_on else "#2C2C2E"
-            ic = "#000000" if is_on else "#8E8E93"
-            tog_btn.setStyleSheet(f"background-color: {bg}; border: none; border-radius: 16px;")
-            tog_btn.setIcon(svg_icon(icon_name, ic, 16))
-            tog_btn.setIconSize(QSize(16, 16))
-
-        style_toggle(enabled)
-
-        def on_toggle():
-            new_val = not bool(self._cfg.get(enabled_key, True))
-            self._cfg[enabled_key] = new_val
-            style_toggle(new_val)
-            self._on_prefs_change()
-
-        tog_btn.clicked.connect(on_toggle)
-        lay.addWidget(tog_btn)
-
-        lbl = QLabel(title)
-        lbl.setFixedWidth(104)
-        lbl.setStyleSheet("color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; background: transparent;")
-        lay.addWidget(lbl)
-
-        combo = QComboBox()
-        combo.addItems(options)
         saved = self._cfg.get(selected_key, "")
-        if saved in options:
-            combo.setCurrentText(saved)
-        else:
-            self._cfg[selected_key] = options[0]
-        combo.setMinimumWidth(290)
-        combo.currentTextChanged.connect(lambda val: self._set_device(selected_key, val))
-        lay.addWidget(combo, 1)
+        if saved not in options:
+            saved = options[0]
+            self._cfg[selected_key] = saved
 
-        return row_card
+        tog_btn = QPushButton()
+        tog_btn.setFixedSize(34, 34)
+        tog_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        bg = "#30D158" if enabled else "#2C2C2E"
+        ic = "#000000" if enabled else "#8E8E93"
+        tog_btn.setStyleSheet(f"background-color: {bg}; border: none; border-radius: 17px;")
+        tog_btn.setIcon(svg_icon(icon_name, ic, 16))
+        tog_btn.setIconSize(QSize(16, 16))
+        tog_btn.clicked.connect(lambda _=False: self._toggle_audio_flag(enabled_key))
+        row_lay.addWidget(tog_btn)
 
-    def _set_device(self, key: str, value: str) -> None:
-        self._cfg[key] = value
+        info_btn = QPushButton()
+        info_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        info_btn.setStyleSheet("QPushButton { background: transparent; border: none; text-align: left; padding: 2px 4px; border-radius: 8px; } QPushButton:hover { background-color: #1C1C20; }")
+        info_lay = QHBoxLayout(info_btn)
+        info_lay.setContentsMargins(2, 2, 4, 2)
+        info_lay.setSpacing(8)
+
+        tcol = QVBoxLayout()
+        tcol.setSpacing(1)
+        l1 = QLabel(title)
+        l1.setStyleSheet("color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; background: transparent;")
+        short_dev = saved if len(saved) <= 38 else saved[:38] + "..."
+        l2 = QLabel(short_dev if enabled else "Desativado (mudo)")
+        l2.setStyleSheet("color: #8E8E93; font-family: 'Segoe UI'; font-size: 10.5px; background: transparent;")
+        tcol.addWidget(l1)
+        tcol.addWidget(l2)
+        info_lay.addLayout(tcol)
+        info_lay.addStretch()
+
+        chev = QLabel()
+        chev.setPixmap(svg_pixmap("chevron", "#8E8E93", 14))
+        chev.setStyleSheet("background: transparent;")
+        info_lay.addWidget(chev)
+
+        info_btn.setMinimumWidth(370)
+        info_btn.setFixedHeight(38)
+        info_btn.clicked.connect(lambda _=False, pid=picker_id: self._toggle_picker(pid))
+        row_lay.addWidget(info_btn, 1)
+        wlay.addLayout(row_lay)
+
+        # Lista expandida estilo Tela 01 do Figma (com check verde #30D158)
+        if self._expanded_picker == picker_id:
+            sep = QFrame()
+            sep.setFixedHeight(1)
+            sep.setStyleSheet("background-color: #242428; border: none;")
+            wlay.addWidget(sep)
+
+            for opt in options:
+                is_sel = opt == saved and enabled
+                opt_btn = QPushButton()
+                opt_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                opt_btn.setFixedHeight(34)
+                opt_bg = "#1C1C20" if is_sel else "transparent"
+                opt_btn.setStyleSheet(f"QPushButton {{ background-color: {opt_bg}; border: none; border-radius: 10px; }} QPushButton:hover {{ background-color: #26262A; }}")
+                olay = QHBoxLayout(opt_btn)
+                olay.setContentsMargins(10, 4, 10, 4)
+                olay.setSpacing(8)
+                olbl = QLabel(opt if len(opt) <= 44 else opt[:44] + "...")
+                olbl.setStyleSheet(f"color: {'#FFFFFF' if is_sel else '#A1A1AA'}; font-family: 'Segoe UI'; font-size: 11px; font-weight: {'600' if is_sel else '400'}; background: transparent;")
+                olay.addWidget(olbl)
+                olay.addStretch()
+                if is_sel:
+                    chk = QLabel()
+                    chk.setPixmap(svg_pixmap("check", "#30D158", 14))
+                    chk.setStyleSheet("background: transparent;")
+                    olay.addWidget(chk)
+                opt_btn.clicked.connect(lambda _=False, k=selected_key, ek=enabled_key, v=opt: self._pick_device(k, ek, v))
+                wlay.addWidget(opt_btn)
+
+        return wrap
+
+    def _toggle_audio_flag(self, enabled_key: str) -> None:
+        self._cfg[enabled_key] = not bool(self._cfg.get(enabled_key, True))
         self._on_prefs_change()
+        self._build_island_ui()
+
+    def _toggle_picker(self, picker_id: str) -> None:
+        self._expanded_picker = None if self._expanded_picker == picker_id else picker_id
+        self._build_island_ui()
+
+    def _pick_device(self, selected_key: str, enabled_key: str, value: str) -> None:
+        self._cfg[selected_key] = value
+        self._cfg[enabled_key] = True
+        self._expanded_picker = None
+        self._on_prefs_change()
+        self._build_island_ui()
 
     def _switch_mode(self, mode: str) -> None:
         if mode == self._mode:
@@ -568,8 +630,8 @@ class RecordingIsland(QWidget):
         outer.addWidget(pill)
         self.adjustSize()
 
-        primary = QApplication.primaryScreen().geometry()
-        self.move(primary.x() + (primary.width() - self.width()) // 2, primary.y() + 6)
+        scr = _active_screen_geo()
+        self.move(scr.x() + (scr.width() - self.width()) // 2, scr.y() + 6)
 
     def set_elapsed(self, seconds: int) -> None:
         hh, rem = divmod(seconds, 3600)
@@ -655,8 +717,8 @@ class OcrResultIsland(QWidget):
         outer.addWidget(card)
         self.adjustSize()
 
-        primary = QApplication.primaryScreen().geometry()
-        self.move(primary.x() + (primary.width() - self.width()) // 2, primary.y() + 6)
+        scr = _active_screen_geo()
+        self.move(scr.x() + (scr.width() - self.width()) // 2, scr.y() + 6)
         QTimer.singleShot(7000, self.close)
 
 
@@ -707,8 +769,8 @@ class ToastIsland(QWidget):
         outer.addWidget(pill)
         self.adjustSize()
 
-        primary = QApplication.primaryScreen().geometry()
-        self.move(primary.x() + (primary.width() - self.width()) // 2, primary.y() + 6)
+        scr = _active_screen_geo()
+        self.move(scr.x() + (scr.width() - self.width()) // 2, scr.y() + 6)
         QTimer.singleShot(duration_ms, self.close)
 
     def mousePressEvent(self, event) -> None:
@@ -864,6 +926,32 @@ class SettingsDialog(QWidget):
         self._sw_autosave = AppleSwitch(bool(self._cfg.get("save_screenshots", True)))
         lay.addWidget(self._make_switch_row("Salvar prints automaticamente", "Copia para clipboard + salva PNG", self._sw_autosave))
 
+        # Pasta de destino (5a linha da Tela 05 do Figma)
+        self._output_dir = str(self._cfg.get("output_dir", "")).strip()
+        dir_card = QFrame()
+        dir_card.setStyleSheet("background-color: #141417; border-radius: 15px; border: none;")
+        dir_lay = QHBoxLayout(dir_card)
+        dir_lay.setContentsMargins(14, 10, 14, 10)
+        dc = QVBoxLayout()
+        dc.setSpacing(1)
+        dl1 = QLabel("Pasta de destino")
+        dl1.setStyleSheet("color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; background: transparent;")
+        self._dir_sub = QLabel(self._output_dir if self._output_dir else "Imagens & Videos\\ScreenSource (padrao)")
+        self._dir_sub.setStyleSheet("color: #8E8E93; font-family: 'Segoe UI'; font-size: 10px; background: transparent;")
+        dc.addWidget(dl1)
+        dc.addWidget(self._dir_sub)
+        dir_lay.addLayout(dc)
+        dir_lay.addStretch()
+
+        btn_dir = QPushButton("  Alterar")
+        btn_dir.setIcon(svg_icon("folder", "#FFFFFF", 13))
+        btn_dir.setIconSize(QSize(13, 13))
+        btn_dir.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_dir.setStyleSheet("QPushButton { background-color: #26262A; color: #FFFFFF; border: none; border-radius: 10px; padding: 6px 12px; font-family: 'Segoe UI'; font-size: 11px; font-weight: 600; } QPushButton:hover { background-color: #3A3A3F; }")
+        btn_dir.clicked.connect(self._pick_output_dir)
+        dir_lay.addWidget(btn_dir)
+        lay.addWidget(dir_card)
+
         # Footer buttons
         foot = QHBoxLayout()
         foot.setSpacing(8)
@@ -883,8 +971,8 @@ class SettingsDialog(QWidget):
 
         outer.addWidget(card)
         self.adjustSize()
-        primary = QApplication.primaryScreen().geometry()
-        self.move(primary.x() + (primary.width() - self.width()) // 2, primary.y() + (primary.height() - self.height()) // 2)
+        scr = _active_screen_geo()
+        self.move(scr.x() + (scr.width() - self.width()) // 2, scr.y() + (scr.height() - self.height()) // 2)
 
     def _make_switch_row(self, title: str, sub: str, sw: AppleSwitch) -> QFrame:
         card = QFrame()
@@ -914,6 +1002,13 @@ class SettingsDialog(QWidget):
         self._b30.setStyleSheet(active_css if self._fps == 30 else idle_css)
         self._b60.setStyleSheet(active_css if self._fps == 60 else idle_css)
 
+    def _pick_output_dir(self) -> None:
+        chosen = QFileDialog.getExistingDirectory(self, "Escolher pasta para capturas", self._output_dir or str(Path.home()))
+        if chosen:
+            self._output_dir = chosen
+            short = chosen if len(chosen) <= 38 else "..." + chosen[-35:]
+            self._dir_sub.setText(short)
+
     def _on_save(self) -> None:
         ks = (self._key_inputs["hotkey_screenshot"].text() or "S").strip().upper()[:1]
         kt = (self._key_inputs["hotkey_ocr"].text() or "T").strip().upper()[:1]
@@ -924,6 +1019,7 @@ class SettingsDialog(QWidget):
         self._cfg["record_fps"] = self._fps
         self._cfg["save_screenshots"] = self._sw_autosave.isChecked()
         self._cfg["start_with_windows"] = self._sw_autostart.isChecked()
+        self._cfg["output_dir"] = self._output_dir
         set_windows_autostart(self._sw_autostart.isChecked())
         save_config(self._cfg)
         self.saved.emit(ks, kt, kr)
@@ -1039,8 +1135,8 @@ class HistoryDialog(QWidget):
 
         outer.addWidget(card)
         self.adjustSize()
-        primary = QApplication.primaryScreen().geometry()
-        self.move(primary.x() + (primary.width() - self.width()) // 2, primary.y() + (primary.height() - self.height()) // 2)
+        scr = _active_screen_geo()
+        self.move(scr.x() + (scr.width() - self.width()) // 2, scr.y() + (scr.height() - self.height()) // 2)
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -1065,6 +1161,7 @@ class ScreenSourceController(QObject):
         self.history: list[dict] = []
 
         self._overlay: CaptureOverlay | None = None
+        self._editor: PostPrintEditor | None = None
         self._rec_island: RecordingIsland | None = None
         self._ocr_island: OcrResultIsland | None = None
         self._toast: ToastIsland | None = None
@@ -1133,17 +1230,43 @@ class ScreenSourceController(QObject):
     def _do_screenshot(self, bbox: tuple[int, int, int, int]) -> None:
         def worker():
             try:
-                img, path = capture_region(bbox, save_to_disk=bool(self.cfg.get("save_screenshots", True)))
+                img, path = capture_region(bbox, save_to_disk=bool(self.cfg.get("save_screenshots", True)), cfg=self.cfg)
                 w, h = img.size
                 self._add_history("print", f"Print • {datetime.now().strftime('%H:%M')}", f"{w}×{h} PNG", path=path)
-                self._signals.screenshot_done.emit("Print copiado", "Pronto para colar (Ctrl+V)", path)
+                self._signals.screenshot_done.emit(img, path)
             except Exception as e:
                 self._signals.error.emit("Erro no Print", str(e))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_screenshot_done(self, title: str, msg: str, path) -> None:
-        self.show_toast(title, msg, "#30D158", "check", open_path=path)
+    def _on_screenshot_done(self, pil_img, path) -> None:
+        # Ja copiou para o clipboard; abre tambem o Editor Pos-Print (Tela 03 do Figma)
+        if self._editor is not None:
+            self._editor.close()
+        ed = PostPrintEditor(pil_img, path, self.cfg)
+        ed.saved_or_copied.connect(lambda t, m, p: self.show_toast(t, m, "#30D158", "check", open_path=p))
+        ed.request_ocr.connect(self._run_ocr_on_image)
+        self._editor = ed
+        ed.show()
+        ed.activateWindow()
+
+    def _run_ocr_on_image(self, pil_img) -> None:
+        self.show_toast("Extraindo texto...", "Windows OCR offline (pt-BR)", "#FFFFFF", "ocr", duration_ms=1800)
+
+        def worker():
+            try:
+                text = extract_text_from_image(pil_img)
+                if text:
+                    copy_text_to_clipboard(text)
+                    short = text.replace("\n", " ")[:40]
+                    self._add_history("ocr", f"OCR • {datetime.now().strftime('%H:%M')}", short, text=text)
+                    self._signals.ocr_done.emit(text)
+                else:
+                    self._signals.ocr_empty.emit()
+            except Exception as e:
+                self._signals.error.emit("Erro no OCR", str(e))
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _do_ocr(self, bbox: tuple[int, int, int, int]) -> None:
         self.show_toast("Extraindo texto...", "Windows OCR offline (pt-BR)", "#FFFFFF", "ocr", duration_ms=1800)
@@ -1189,7 +1312,7 @@ class ScreenSourceController(QObject):
         mic, sys_dev = self._resolve_devices()
         fps = int(self.cfg.get("record_fps", 30))
         try:
-            self.recorder.start(bbox=bbox, fps=fps, mic_device=mic, system_device=sys_dev)
+            self.recorder.start(bbox=bbox, fps=fps, mic_device=mic, system_device=sys_dev, cfg=self.cfg)
             self._rec_island = RecordingIsland(fps, mic is not None, sys_dev is not None)
             self._rec_island.stop_clicked.connect(self.stop_recording)
             self._rec_island.show()

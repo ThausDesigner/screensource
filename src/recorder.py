@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .audio import AudioDevice, WasapiStreamRecorder
-from .config import VIDEOS_DIR, ensure_dirs, find_ffmpeg
+from .config import find_ffmpeg, get_videos_dir
 
 
 class ScreenRecorder:
@@ -35,6 +35,7 @@ class ScreenRecorder:
         fps: int = 30,
         mic_device: AudioDevice | None = None,
         system_device: AudioDevice | None = None,
+        cfg: dict | None = None,
     ) -> None:
         if self.is_recording:
             return
@@ -43,7 +44,7 @@ class ScreenRecorder:
         if not ffmpeg:
             raise RuntimeError("FFmpeg nao encontrado. Instale via winget install Gyan.FFmpeg.")
 
-        ensure_dirs()
+        out_dir = get_videos_dir(cfg)
         x1, y1, x2, y2 = bbox
         width = max(16, x2 - x1)
         height = max(16, y2 - y1)
@@ -52,7 +53,7 @@ class ScreenRecorder:
         height -= height % 2
 
         ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        self._final_output = VIDEOS_DIR / f"ScreenSource_{ts}.mp4"
+        self._final_output = out_dir / f"ScreenSource_{ts}.mp4"
         self._temp_dir = Path(tempfile.mkdtemp(prefix="screensource_"))
         self._raw_video = self._temp_dir / "video.mp4"
 

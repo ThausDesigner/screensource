@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 APP_NAME = "ScreenSource"
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.4.0"
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CONFIG_FILE = ROOT_DIR / "config.json"
@@ -34,7 +34,22 @@ DEFAULT_CONFIG = {
     "hotkey_ocr": "T",
     "hotkey_record": "R",
     "start_with_windows": False,
+    "output_dir": "",
 }
+
+
+def get_pictures_dir(cfg: dict | None = None) -> Path:
+    custom = (cfg or {}).get("output_dir", "").strip()
+    p = Path(custom) if custom else PICTURES_DIR
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def get_videos_dir(cfg: dict | None = None) -> Path:
+    custom = (cfg or {}).get("output_dir", "").strip()
+    p = Path(custom) if custom else VIDEOS_DIR
+    p.mkdir(parents=True, exist_ok=True)
+    return p
 
 
 def ensure_dirs() -> None:

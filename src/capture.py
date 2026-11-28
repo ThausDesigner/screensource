@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from PIL import Image, ImageGrab
 
-from .config import PICTURES_DIR, ensure_dirs
+from .config import get_pictures_dir
 
 CF_DIB = 8
 CF_UNICODETEXT = 13
@@ -100,14 +100,18 @@ def copy_text_to_clipboard(text: str) -> bool:
         user32.CloseClipboard()
 
 
-def capture_region(bbox: tuple[int, int, int, int], save_to_disk: bool = True) -> tuple[Image.Image, Path | None]:
+def capture_region(
+    bbox: tuple[int, int, int, int],
+    save_to_disk: bool = True,
+    cfg: dict | None = None,
+) -> tuple[Image.Image, Path | None]:
     """Captura bbox (x1, y1, x2, y2), copia para o clipboard e opcionalmente salva PNG."""
     img = ImageGrab.grab(bbox=bbox, all_screens=True)
     copy_image_to_clipboard(img)
     saved_path = None
     if save_to_disk:
-        ensure_dirs()
+        out_dir = get_pictures_dir(cfg)
         ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        saved_path = PICTURES_DIR / f"ScreenSource_{ts}.png"
+        saved_path = out_dir / f"ScreenSource_{ts}.png"
         img.save(saved_path, "PNG")
     return img, saved_path
