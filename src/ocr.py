@@ -53,6 +53,8 @@ def extract_text_from_image(img: Image.Image) -> str:
 
     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp_img:
         img_path = Path(tmp_img.name)
+    img.convert("RGB").save(img_path, "PNG")
+
     with tempfile.NamedTemporaryFile(suffix=".ps1", delete=False, mode="w", encoding="utf-8") as tmp_ps:
         tmp_ps.write(PS_OCR_SCRIPT)
         ps_path = Path(tmp_ps.name)
