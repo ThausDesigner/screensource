@@ -513,6 +513,7 @@ class CaptureOverlay(QWidget):
         self.selection_done.emit(bbox, self._mode)
 
     def _cancel(self) -> None:
+        self.unsetCursor()
         self.close()
         self.cancelled.emit()
 
@@ -553,6 +554,7 @@ class CaptureOverlay(QWidget):
                     rect.x() + rect.width() + self._v_left,
                     rect.y() + rect.height() + self._v_top,
                 )
+                self.unsetCursor()
                 self.close()
                 self.selection_done.emit(bbox, self._mode)
             else:
@@ -1330,18 +1332,22 @@ class ScreenSourceController(QObject):
     def _resolve_devices(self) -> tuple[AudioDevice | None, AudioDevice | None]:
         mic = None
         sys_dev = None
-        if self.cfg.get("record_mic_enabled", True):
+        if self.cfg.get("record_mic_enabled", True) and self._mics:
             target = self.cfg.get("selected_mic_name", "")
             for m in self._mics:
                 if m.name == target:
                     mic = m
                     break
-        if self.cfg.get("record_system_enabled", True):
+            if mic is None:
+                mic = self._mics[0]
+        if self.cfg.get("record_system_enabled", True) and self._systems:
             target = self.cfg.get("selected_system_name", "")
             for s in self._systems:
                 if s.name == target:
                     sys_dev = s
                     break
+            if sys_dev is None:
+                sys_dev = self._systems[0]
         return mic, sys_dev
 
     def _start_recording(self, bbox: tuple[int, int, int, int]) -> None:
@@ -1354,10 +1360,15 @@ class ScreenSourceController(QObject):
             self._rec_island.show()
             self._rec_timer.start()
         except Exception as e:
-            self.show_toast("Erro ao gravar", str(e), "#FF3B30", "close")
+            self.show_toast("Erro ao gravar", str(e), "#FF3B30", "close", duration_ms=6000)
 
     def _tick_recording(self) -> None:
-        if self.recorder.is_recording and self._rec_island is not None:
+        if not self.recorder.is_recording:
+            return
+        if not self.recorder.is_alive():
+            self.stop_recording()
+            return
+        if self._rec_island is not None:
             self._rec_island.set_elapsed(int(self.recorder.elapsed_seconds))
 
     def stop_recording(self) -> None:
@@ -1381,7 +1392,8 @@ class ScreenSourceController(QObject):
             self._add_history("video", f"Video • {datetime.now().strftime('%H:%M')}", f"{mm:02d}:{ss:02d} • {size_mb} MB MP4", path=out_path)
             self.show_toast("Video MP4 salvo", f"{Path(out_path).name} • {size_mb} MB", "#FF3B30", "cam", open_path=out_path, duration_ms=5000)
         else:
-            self.show_toast("Gravacao cancelada", "Nenhum arquivo gerado", "#8E8E93", "close")
+            err = self.recorder.last_error or "Nenhum arquivo gerado"
+            self.show_toast("Falha na gravacao", err[:140], "#FF3B30", "close", duration_ms=6000)
 
     def open_settings(self) -> None:
         self.cfg = load_config()
