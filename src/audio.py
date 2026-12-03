@@ -1,8 +1,38 @@
+import logging
 import threading
 import wave
 from dataclasses import dataclass
 from pathlib import Path
 import pyaudiowpatch as pyaudio
+
+log = logging.getLogger("screensource.audio")
+
+# PortAudio (Pa_Initialize/Pa_OpenStream/Pa_Terminate) nao e thread-safe.
+# Compartilhamos uma unica instancia ref-counted protegida por lock global.
+_PA_LOCK = threading.Lock()
+_PA_INSTANCE: pyaudio.PyAudio | None = None
+_PA_REFCOUNT = 0
+
+
+def _acquire_pa() -> pyaudio.PyAudio:
+    global _PA_INSTANCE, _PA_REFCOUNT
+    with _PA_LOCK:
+        if _PA_INSTANCE is None:
+            _PA_INSTANCE = pyaudio.PyAudio()
+        _PA_REFCOUNT += 1
+        return _PA_INSTANCE
+
+
+def _release_pa() -> None:
+    global _PA_INSTANCE, _PA_REFCOUNT
+    with _PA_LOCK:
+        _PA_REFCOUNT = max(0, _PA_REFCOUNT - 1)
+        if _PA_REFCOUNT == 0 and _PA_INSTANCE is not None:
+            try:
+                _PA_INSTANCE.terminate()
+            except Exception:
+                pass
+            _PA_INSTANCE = None
 
 
 @dataclass
@@ -18,42 +48,43 @@ def list_audio_devices() -> tuple[list[AudioDevice], list[AudioDevice]]:
     """Retorna (microfones, dispositivos_loopback_sistema) usando WASAPI."""
     mics: list[AudioDevice] = []
     loopbacks: list[AudioDevice] = []
-    p = pyaudio.PyAudio()
+    p = _acquire_pa()
     try:
-        try:
-            wasapi_info = p.get_host_api_info_by_type(pyaudio.paWASAPI)
-            wasapi_idx = wasapi_info["index"]
-        except OSError:
-            return mics, loopbacks
-
-        default_mic_idx = wasapi_info.get("defaultInputDevice", -1)
-        default_spk_idx = wasapi_info.get("defaultOutputDevice", -1)
-        default_spk_name = ""
-        if default_spk_idx >= 0:
+        with _PA_LOCK:
             try:
-                default_spk_name = p.get_device_info_by_index(default_spk_idx)["name"]
-            except Exception:
-                pass
+                wasapi_info = p.get_host_api_info_by_type(pyaudio.paWASAPI)
+                wasapi_idx = wasapi_info["index"]
+            except OSError:
+                return mics, loopbacks
 
-        for i in range(p.get_device_count()):
-            info = p.get_device_info_by_index(i)
-            if info.get("hostApi") != wasapi_idx:
-                continue
-            max_in = int(info.get("maxInputChannels", 0))
-            if max_in <= 0:
-                continue
-            is_lb = bool(info.get("isLoopbackDevice", False))
-            dev = AudioDevice(
-                index=i,
-                name=info["name"],
-                channels=min(max_in, 2),
-                sample_rate=int(info.get("defaultSampleRate", 48000)),
-                is_loopback=is_lb,
-            )
-            if is_lb:
-                loopbacks.append(dev)
-            else:
-                mics.append(dev)
+            default_mic_idx = wasapi_info.get("defaultInputDevice", -1)
+            default_spk_idx = wasapi_info.get("defaultOutputDevice", -1)
+            default_spk_name = ""
+            if default_spk_idx >= 0:
+                try:
+                    default_spk_name = p.get_device_info_by_index(default_spk_idx)["name"]
+                except Exception:
+                    pass
+
+            for i in range(p.get_device_count()):
+                info = p.get_device_info_by_index(i)
+                if info.get("hostApi") != wasapi_idx:
+                    continue
+                max_in = int(info.get("maxInputChannels", 0))
+                if max_in <= 0:
+                    continue
+                is_lb = bool(info.get("isLoopbackDevice", False))
+                dev = AudioDevice(
+                    index=i,
+                    name=info["name"],
+                    channels=min(max_in, 2),
+                    sample_rate=int(info.get("defaultSampleRate", 48000)),
+                    is_loopback=is_lb,
+                )
+                if is_lb:
+                    loopbacks.append(dev)
+                else:
+                    mics.append(dev)
 
         # Coloca o dispositivo padrao do Windows em primeiro na lista
         mics.sort(key=lambda d: (0 if d.index == default_mic_idx else 1, d.name.lower()))
@@ -61,7 +92,7 @@ def list_audio_devices() -> tuple[list[AudioDevice], list[AudioDevice]]:
             key=lambda d: (0 if default_spk_name and default_spk_name in d.name else 1, d.name.lower())
         )
     finally:
-        p.terminate()
+        _release_pa()
     return mics, loopbacks
 
 
@@ -87,47 +118,46 @@ class WasapiStreamRecorder:
             self._thread.join(timeout=4)
 
     def _record_loop(self) -> None:
-        p = pyaudio.PyAudio()
+        p = _acquire_pa()
         stream = None
         wf = None
         try:
+            frames_per_buffer = 1024
+            with _PA_LOCK:
+                sample_width = p.get_sample_size(pyaudio.paInt16)
+                stream = p.open(
+                    format=pyaudio.paInt16,
+                    channels=self.device.channels,
+                    rate=self.device.sample_rate,
+                    input=True,
+                    input_device_index=self.device.index,
+                    frames_per_buffer=frames_per_buffer,
+                )
+
             wf = wave.open(str(self.output_wav), "wb")
             wf.setnchannels(self.device.channels)
-            wf.setsampwidth(p.get_sample_size(pyaudio.paInt16))
+            wf.setsampwidth(sample_width)
             wf.setframerate(self.device.sample_rate)
 
-            frames_per_buffer = 1024
-
-            def callback(in_data, frame_count, time_info, status):
-                if wf and in_data:
-                    wf.writeframes(in_data)
+            while not self._stop_event.is_set():
+                data = stream.read(frames_per_buffer, exception_on_overflow=False)
+                if data:
+                    wf.writeframes(data)
                     self.has_data = True
-                return (None, pyaudio.paComplete if self._stop_event.is_set() else pyaudio.paContinue)
-
-            stream = p.open(
-                format=pyaudio.paInt16,
-                channels=self.device.channels,
-                rate=self.device.sample_rate,
-                input=True,
-                input_device_index=self.device.index,
-                frames_per_buffer=frames_per_buffer,
-                stream_callback=callback,
-            )
-            stream.start_stream()
-            while not self._stop_event.is_set() and stream.is_active():
-                self._stop_event.wait(0.05)
         except Exception as e:
             self.error = str(e)
+            log.warning("Erro ao gravar audio (%s): %s", self.device.name, e)
         finally:
             if stream:
-                try:
-                    stream.stop_stream()
-                    stream.close()
-                except Exception:
-                    pass
+                with _PA_LOCK:
+                    try:
+                        stream.stop_stream()
+                        stream.close()
+                    except Exception:
+                        pass
             if wf:
                 try:
                     wf.close()
                 except Exception:
                     pass
-            p.terminate()
+            _release_pa()
