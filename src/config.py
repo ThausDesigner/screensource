@@ -12,6 +12,10 @@ CONFIG_FILE = ROOT_DIR / "config.json"
 
 PICTURES_DIR = Path.home() / "Pictures" / APP_NAME
 VIDEOS_DIR = Path.home() / "Videos" / APP_NAME
+GDRIVE_VIDEOS_CANDIDATES = [
+    Path("G:/Meu Drive/Brain/Projetos/ayvu/ecossistema/screensource/Videos"),
+    Path("G:/My Drive/Brain/Projetos/ayvu/ecossistema/screensource/Videos"),
+]
 STARTUP_SHORTCUT = (
     Path(os.environ.get("APPDATA", ""))
     / "Microsoft"
@@ -46,8 +50,15 @@ def get_pictures_dir(cfg: dict | None = None) -> Path:
 
 
 def get_videos_dir(cfg: dict | None = None) -> Path:
-    custom = (cfg or {}).get("output_dir", "").strip()
-    p = Path(custom) if custom else VIDEOS_DIR
+    custom = (cfg or {}).get("videos_dir", "").strip() or (cfg or {}).get("output_dir", "").strip()
+    if custom:
+        p = Path(custom)
+    else:
+        p = VIDEOS_DIR
+        for cand in GDRIVE_VIDEOS_CANDIDATES:
+            if cand.parent.exists():
+                p = cand
+                break
     p.mkdir(parents=True, exist_ok=True)
     return p
 

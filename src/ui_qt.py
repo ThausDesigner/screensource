@@ -1237,6 +1237,13 @@ class ScreenSourceController(QObject):
         self.cfg["last_mode"] = mode
         save_config(self.cfg)
 
+        # Print instantaneo: captura a tela ativa imediatamente e abre direto no editor com recorte
+        if mode == "screenshot":
+            scr = _active_screen_geo()
+            bbox = (scr.x(), scr.y(), scr.x() + scr.width(), scr.y() + scr.height())
+            self._do_screenshot(bbox)
+            return
+
         self._mics, self._systems = list_audio_devices()
         ov = CaptureOverlay(mode, self.cfg, self._mics, self._systems, lambda: save_config(self.cfg))
         ov.selection_done.connect(self._handle_selection)

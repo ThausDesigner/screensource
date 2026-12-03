@@ -7,7 +7,7 @@ from PySide6.QtGui import QAction, QBrush, QColor, QIcon, QPainter, QPen, QPixma
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from .capture import set_dpi_awareness
-from .config import APP_NAME, PICTURES_DIR, ROOT_DIR, VIDEOS_DIR, ensure_dirs, load_config
+from .config import APP_NAME, ROOT_DIR, ensure_dirs, get_pictures_dir, get_videos_dir, load_config
 from .hotkey import GlobalHotkeyListener
 from .icons import svg_pixmap
 from .ui_qt import ScreenSourceController
@@ -100,8 +100,8 @@ def main() -> None:
     act_rec.triggered.connect(lambda: controller.open_selector("record"))
     act_hist.triggered.connect(controller.open_history)
     act_set.triggered.connect(controller.open_settings)
-    act_dir_p.triggered.connect(lambda: subprocess.Popen(["explorer", str(PICTURES_DIR)]))
-    act_dir_v.triggered.connect(lambda: subprocess.Popen(["explorer", str(VIDEOS_DIR)]))
+    act_dir_p.triggered.connect(lambda: subprocess.Popen(["explorer", str(get_pictures_dir(load_config()))]))
+    act_dir_v.triggered.connect(lambda: subprocess.Popen(["explorer", str(get_videos_dir(load_config()))]))
 
     def do_quit():
         hotkey.stop()
