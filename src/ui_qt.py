@@ -5,7 +5,7 @@ import threading
 from typing import Callable
 
 from PIL import Image, ImageEnhance, ImageGrab
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal, QObject
+from PySide6.QtCore import QMimeData, QObject, QPoint, QRect, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QBrush, QColor, QCursor, QFont, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -1394,10 +1394,17 @@ class ScreenSourceController(QObject):
 
     def _on_recording_done(self, out_path, elapsed: int) -> None:
         if out_path and Path(out_path).exists():
-            size_mb = round(Path(out_path).stat().st_size / (1024 * 1024), 1)
+            p = Path(out_path)
+            try:
+                mime = QMimeData()
+                mime.setUrls([QUrl.fromLocalFile(str(p.resolve()))])
+                QApplication.clipboard().setMimeData(mime)
+            except Exception:
+                pass
+            size_mb = round(p.stat().st_size / (1024 * 1024), 1)
             mm, ss = divmod(elapsed, 60)
-            self._add_history("video", f"Video • {datetime.now().strftime('%H:%M')}", f"{mm:02d}:{ss:02d} • {size_mb} MB MP4", path=out_path)
-            self.show_toast("Video MP4 salvo", f"{Path(out_path).name} • {size_mb} MB", "#FF3B30", "cam", open_path=out_path, duration_ms=5000)
+            self._add_history("video", f"Video • {datetime.now().strftime('%H:%M')}", f"{mm:02d}:{ss:02d} • {size_mb} MB MP4", path=p)
+            self.show_toast("Video MP4 salvo e copiado", f"{p.name} • {size_mb} MB · Ctrl+V para colar", "#FF3B30", "cam", open_path=p, duration_ms=5000)
         else:
             err = self.recorder.last_error or "Nenhum arquivo gerado"
             self.show_toast("Falha na gravacao", err[:140], "#FF3B30", "close", duration_ms=6000)
