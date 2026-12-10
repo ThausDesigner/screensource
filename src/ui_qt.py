@@ -21,7 +21,13 @@ from PySide6.QtWidgets import (
 )
 
 from .audio import AudioDevice, list_audio_devices
-from .capture import capture_region, copy_image_to_clipboard, copy_text_to_clipboard, get_virtual_screen_rect
+from .capture import (
+    capture_region,
+    copy_file_to_clipboard,
+    copy_image_to_clipboard,
+    copy_text_to_clipboard,
+    get_virtual_screen_rect,
+)
 from .config import (
     APP_NAME,
     APP_VERSION,
@@ -750,6 +756,156 @@ class OcrResultIsland(QWidget):
         QTimer.singleShot(8000, self.close)
 
 
+class VideoResultIsland(QWidget):
+    """Caixa pos-gravacao com botao Copy to Clipboard e Abrir pasta."""
+
+    copied = Signal(object)
+
+    def __init__(self, video_path: Path, elapsed: int, size_mb: float) -> None:
+        super().__init__()
+        self._video_path = Path(video_path)
+        self._drag_pos: QPoint | None = None
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(16, 10, 16, 22)
+
+        card = QFrame()
+        card.setObjectName("VideoResultCard")
+        card.setFixedWidth(460)
+        card.setStyleSheet("QFrame#VideoResultCard { background-color: #000000; border: 1px solid #242428; border-radius: 26px; }")
+        _apply_shadow(card, blur=36, y_offset=12, alpha=165)
+
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(18, 16, 18, 16)
+        lay.setSpacing(12)
+
+        head = QHBoxLayout()
+        head.setSpacing(10)
+        ic = QLabel()
+        ic.setFixedSize(32, 32)
+        ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        ic.setPixmap(svg_pixmap("cam", "#FFFFFF", 15))
+        ic.setStyleSheet("QLabel { background-color: #FF3B30; border-radius: 16px; border: none; }")
+        head.addWidget(ic)
+
+        mm, ss = divmod(max(0, int(elapsed)), 60)
+        tcol = QVBoxLayout()
+        tcol.setSpacing(1)
+        t1 = QLabel("Video gravado")
+        t1.setStyleSheet("QLabel { color: #FFFFFF; font-family: 'Segoe UI'; font-size: 13px; font-weight: 700; border: none; background: transparent; }")
+        t2 = QLabel(f"{mm:02d}:{ss:02d} • {size_mb} MB • MP4")
+        t2.setStyleSheet("QLabel { color: #8E8E93; font-family: 'Segoe UI'; font-size: 10.5px; border: none; background: transparent; }")
+        tcol.addWidget(t1)
+        tcol.addWidget(t2)
+        head.addLayout(tcol)
+        head.addStretch()
+
+        badge = QLabel("✓ Salvo")
+        badge.setStyleSheet("QLabel { background-color: #14331D; color: #30D158; border-radius: 11px; padding: 4px 10px; font-family: 'Segoe UI'; font-size: 11px; font-weight: 600; border: none; }")
+        head.addWidget(badge)
+        lay.addLayout(head)
+
+        info_box = QFrame()
+        info_box.setObjectName("VideoInfoBox")
+        info_box.setStyleSheet("QFrame#VideoInfoBox { background-color: #141417; border: 1px solid #27272A; border-radius: 14px; }")
+        ib_lay = QVBoxLayout(info_box)
+        ib_lay.setContentsMargins(14, 10, 14, 10)
+        ib_lay.setSpacing(2)
+
+        name_lbl = QLabel(self._video_path.name)
+        name_lbl.setStyleSheet("QLabel { color: #FFFFFF; font-family: 'Segoe UI'; font-size: 12px; font-weight: 600; border: none; background: transparent; }")
+        path_lbl = QLabel(str(self._video_path.parent))
+        path_lbl.setWordWrap(True)
+        path_lbl.setStyleSheet("QLabel { color: #8E8E93; font-family: 'Consolas'; font-size: 10.5px; border: none; background: transparent; }")
+        ib_lay.addWidget(name_lbl)
+        ib_lay.addWidget(path_lbl)
+        lay.addWidget(info_box)
+
+        foot = QHBoxLayout()
+        foot.setSpacing(8)
+        btn_copy = QPushButton("  Copy to Clipboard")
+        btn_copy.setFixedHeight(34)
+        btn_copy.setIcon(svg_icon("copy", "#000000", 13))
+        btn_copy.setIconSize(QSize(13, 13))
+        btn_copy.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_copy.setStyleSheet(BTN_PRIMARY_CSS)
+        btn_copy.clicked.connect(self._on_copy_clicked)
+        foot.addWidget(btn_copy)
+
+        btn_folder = QPushButton("Abrir pasta")
+        btn_folder.setFixedHeight(34)
+        btn_folder.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_folder.setStyleSheet(BTN_SECONDARY_CSS)
+        btn_folder.clicked.connect(self._on_open_folder)
+        foot.addWidget(btn_folder)
+
+        btn_close = QPushButton("Fechar")
+        btn_close.setFixedHeight(34)
+        btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_close.setStyleSheet(BTN_MUTED_CSS)
+        btn_close.clicked.connect(self.close)
+        foot.addWidget(btn_close)
+        foot.addStretch()
+        lay.addLayout(foot)
+
+        outer.addWidget(card)
+        self.adjustSize()
+
+        scr = _active_screen_geo()
+        self.move(scr.x() + (scr.width() - self.width()) // 2, scr.y() + 6)
+
+    def _copy_video(self) -> bool:
+        ok = False
+        try:
+            ok = copy_file_to_clipboard(self._video_path)
+        except Exception:
+            ok = False
+        if not ok:
+            try:
+                mime = QMimeData()
+                mime.setUrls([QUrl.fromLocalFile(str(self._video_path.resolve()))])
+                QApplication.clipboard().setMimeData(mime)
+                ok = True
+            except Exception:
+                ok = False
+        return ok
+
+    def _on_copy_clicked(self) -> None:
+        self._copy_video()
+        self.copied.emit(self._video_path)
+        self.close()
+
+    def _on_open_folder(self) -> None:
+        if self._video_path.exists():
+            subprocess.Popen(["explorer", "/select,", str(self._video_path)])
+        self.close()
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.close()
+        elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self._on_copy_clicked()
+        elif event.key() == Qt.Key.Key_C and (event.modifiers() & Qt.KeyboardModifier.ControlModifier):
+            self._on_copy_clicked()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._drag_pos is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            self.move(event.globalPosition().toPoint() - self._drag_pos)
+
+    def mouseReleaseEvent(self, event) -> None:
+        self._drag_pos = None
+
+
 class ToastIsland(QWidget):
     """Mini Dynamic Island de notificacao no topo central."""
 
@@ -1203,6 +1359,7 @@ class ScreenSourceController(QObject):
         self._editor: PostPrintEditor | None = None
         self._rec_island: RecordingIsland | None = None
         self._ocr_island: OcrResultIsland | None = None
+        self._video_island: VideoResultIsland | None = None
         self._toast: ToastIsland | None = None
         self._settings_dlg: SettingsDialog | None = None
         self._history_dlg: HistoryDialog | None = None
@@ -1395,16 +1552,41 @@ class ScreenSourceController(QObject):
     def _on_recording_done(self, out_path, elapsed: int) -> None:
         if out_path and Path(out_path).exists():
             p = Path(out_path)
+            copied_ok = False
             try:
-                mime = QMimeData()
-                mime.setUrls([QUrl.fromLocalFile(str(p.resolve()))])
-                QApplication.clipboard().setMimeData(mime)
+                copied_ok = copy_file_to_clipboard(p)
             except Exception:
-                pass
+                copied_ok = False
+            if not copied_ok:
+                try:
+                    mime = QMimeData()
+                    mime.setUrls([QUrl.fromLocalFile(str(p.resolve()))])
+                    QApplication.clipboard().setMimeData(mime)
+                except Exception:
+                    pass
             size_mb = round(p.stat().st_size / (1024 * 1024), 1)
             mm, ss = divmod(elapsed, 60)
             self._add_history("video", f"Video • {datetime.now().strftime('%H:%M')}", f"{mm:02d}:{ss:02d} • {size_mb} MB MP4", path=p)
-            self.show_toast("Video MP4 salvo e copiado", f"{p.name} • {size_mb} MB · Ctrl+V para colar", "#FF3B30", "cam", open_path=p, duration_ms=5000)
+            if self._toast is not None:
+                self._toast.close()
+                self._toast = None
+            if self._video_island is not None:
+                self._video_island.close()
+            vi = VideoResultIsland(p, elapsed, size_mb)
+            vi.copied.connect(
+                lambda vp: self.show_toast(
+                    "Copiado para o clipboard",
+                    f"{Path(vp).name} · Ctrl+V para colar",
+                    "#30D158",
+                    "check",
+                    open_path=Path(vp),
+                    duration_ms=3600,
+                )
+            )
+            self._video_island = vi
+            vi.show()
+            vi.activateWindow()
+            vi.raise_()
         else:
             err = self.recorder.last_error or "Nenhum arquivo gerado"
             self.show_toast("Falha na gravacao", err[:140], "#FF3B30", "close", duration_ms=6000)

@@ -1,6 +1,7 @@
 import ctypes
 import ctypes.wintypes as wt
 import io
+import struct
 from datetime import datetime
 from pathlib import Path
 from PIL import Image, ImageGrab
@@ -9,6 +10,7 @@ from .config import get_pictures_dir
 
 CF_DIB = 8
 CF_UNICODETEXT = 13
+CF_HDROP = 15
 GMEM_MOVEABLE = 0x0002
 
 user32 = ctypes.windll.user32
@@ -95,6 +97,34 @@ def copy_text_to_clipboard(text: str) -> bool:
     try:
         user32.EmptyClipboard()
         res = user32.SetClipboardData(CF_UNICODETEXT, h_mem)
+        return bool(res)
+    finally:
+        user32.CloseClipboard()
+
+
+def copy_file_to_clipboard(file_path: Path) -> bool:
+    """Copia um arquivo local para o clipboard do Windows (CF_HDROP) para Ctrl+V."""
+    resolved = str(Path(file_path).resolve())
+    # Estrutura DROPFILES (20 bytes): pFiles=20, pt=(0,0), fNC=0, fWide=1
+    header = struct.pack("<IiiII", 20, 0, 0, 0, 1)
+    payload = header + (resolved + "\0\0").encode("utf-16-le")
+
+    h_mem = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(payload))
+    if not h_mem:
+        return False
+    ptr = kernel32.GlobalLock(h_mem)
+    if not ptr:
+        kernel32.GlobalFree(h_mem)
+        return False
+    ctypes.memmove(ptr, payload, len(payload))
+    kernel32.GlobalUnlock(h_mem)
+
+    if not user32.OpenClipboard(None):
+        kernel32.GlobalFree(h_mem)
+        return False
+    try:
+        user32.EmptyClipboard()
+        res = user32.SetClipboardData(CF_HDROP, h_mem)
         return bool(res)
     finally:
         user32.CloseClipboard()
