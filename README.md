@@ -29,3 +29,26 @@ python -m venv .venv
 
 - **Modo silencioso (sem terminal):** execute `run_screensource.vbs`
 - **Modo debug (com console):** execute `run_screensource.bat`
+
+## Empacotamento e Instalador Windows (Build & Release)
+
+Requisitos de build:
+- `pyinstaller` instalado na `.venv` (`.\.venv\Scripts\pip install pyinstaller`)
+- **Inno Setup 6** (`winget install -e --id JRSoftware.InnoSetup`)
+
+Para gerar o executavel (`dist\ScreenSource\ScreenSource.exe`) e o instalador Windows (`dist\ScreenSource-Setup.exe`):
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build_windows.ps1
+```
+
+Para gerar apenas o executavel `--onedir` sem compilar o instalador:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build_windows.ps1 -SkipInstaller
+```
+
+### Validacao e testes automatizados
+```powershell
+$env:QT_QPA_PLATFORM = "offscreen"
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\dist\ScreenSource\ScreenSource.exe --self-check
+```
